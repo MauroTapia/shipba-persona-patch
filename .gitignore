@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+.ruff_cache/
+
+# Modelos, pesos y datos pesados (van en el volumen de Modal)
+*.safetensors
+*.bin
+*.pt
+*.gguf
+checkpoints/
+hf_cache/
+
+# Secretos
+.env
+.env.*
+
+# Web
+node_modules/
+.next/
+.vercel/
+
+# Sistema
+.DS_Store
