@@ -44,3 +44,5 @@ Sliders para ajustar rasgos y exportar un parche.
 ## Recomendación
 
 La **1** como producto, con la **2** como prueba de que el detector es sensible ("lo ve antes de que pase"). Ver ADR-001.
+
+Comparación contra un harness, el guardia de loops (Astra) y el router por proyección: [producto-vs-harness.md](producto-vs-harness.md). No reemplazan esta recomendación.

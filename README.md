@@ -6,6 +6,8 @@ Second brain y repo del proyecto para la hackatón **ShipBA** (domingo 13/12/202
 
 **Estado:** definiendo el producto (ver `brain/02-producto/decisiones/ADR-001-producto.md`).
 
+**Métricas, para leerlas:** [página interactiva](docs/theory/metricas-rfc-y-papers.html) (un solo HTML, se abre en el navegador sin servidor). Estrategia de producto contra harness: `brain/02-producto/producto-vs-harness.md`.
+
 ## Cómo está organizado
 
 | Carpeta | Qué hay |
@@ -19,6 +21,7 @@ Second brain y repo del proyecto para la hackatón **ShipBA** (domingo 13/12/202
 | `brain/06-pitch/` | Jurado, guion y preguntas esperadas. |
 | `brain/07-diseno/` | Dirección visual de la web y la demo. |
 | `brain/08-bitacora/` | Un archivo por día con lo que se hizo y se decidió. |
+| `docs/theory/` | Explainers HTML autocontenidos. Plantilla en `_template.html`. |
 | `core/ evals/ infra/ cli/ web/` | Código (vacío hasta confirmar el reglamento sobre código previo). |
 
 ## Reglas del second brain
