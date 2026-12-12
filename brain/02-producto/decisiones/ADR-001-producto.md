@@ -27,3 +27,7 @@ Pitch en una frase: "Hoy cualquiera sube un modelo modificado a Hugging Face y n
 - Sale "cualquier modelo, cualquier rasgo"; entra "2 familias base × 2-3 rasgos precalculados".
 - Las métricas del RFC pasan a ser la slide "¿cómo sabemos que funciona?".
 - F5 del roadmap pasa a ser la web del escáner.
+
+## Ver también
+
+[Producto contra harness](../producto-vs-harness.md): el escáner sigue siendo el producto. El guardia de loops y el router por proyección quedan al lado, no en su lugar.

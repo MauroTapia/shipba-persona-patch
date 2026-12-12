@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- SLOT: document title, in Spanish -->
+<title>Plantilla · explainer de teoría</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect fill='%23143a4a' width='16' height='16'/%3E%3C/svg%3E">
+<script>
+try {
+  var t = localStorage.getItem("persona-patch-teoria-tema");
+  if (t === "lab" || t === "editorial") document.documentElement.dataset.tema = t;
+} catch (e) {}
+</script>
+<style>
+/* Design tokens. Editorial is the default. Lab overrides live in :root[data-tema="lab"].
+   Keep data colors on CSS classes so a theme switch does not require a redraw. */
+:root {
+  --papel: #ffffff; --banda: #f6f5f2; --tinta: rgba(0,0,0,.86); --tinta-2: rgba(0,0,0,.62);
+  --tenue: rgba(0,0,0,.46); --linea: rgba(0,0,0,.12); --eje: rgba(0,0,0,.28);
+  --pizarra: hsl(200, 60%, 15%); --apoya: #2a78d6; --rechaza: #eb6834; --control: #b9b7af;
+  --titulo: #111; --tarjeta: #fff; --marca: rgba(42,120,214,.1);
+  --barra: hsl(200, 60%, 15%); --barra-tinta: rgba(255,255,255,.88);
+  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color-scheme: light;
+}
+:root[data-tema="lab"] {
+  --papel: #0B0D10; --banda: #14181d; --tinta: #E6E6E6; --tinta-2: rgba(230,230,230,.72);
+  --tenue: rgba(230,230,230,.5); --linea: rgba(230,230,230,.14); --eje: rgba(230,230,230,.38);
+  --pizarra: #c5d0dc; --apoya: #6ea8ff; --rechaza: #e85d4c; --control: #8a9098;
+  --titulo: #E6E6E6; --tarjeta: #12161b; --marca: rgba(110,168,255,.14);
+  --barra: #07080a; --barra-tinta: #E6E6E6;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--papel); color: var(--tinta); }
+body { font: 400 17px/1.65 var(--sans); -webkit-font-smoothing: antialiased; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+#progreso { position: fixed; top: 0; left: 0; height: 3px; width: 100%; background: var(--apoya); transform-origin: left; transform: scaleX(0); z-index: 30; }
+.barra-sup { background: var(--barra); color: var(--barra-tinta); }
+.barra-sup .fila { max-width: 1120px; margin: 0 auto; padding: 14px 24px; display: flex; justify-content: space-between; gap: 12px; align-items: center; flex-wrap: wrap; }
+.barra-sup b { color: #fff; font-weight: 600; }
+:root[data-tema="lab"] .barra-sup b { color: #E6E6E6; }
+.segmento { display: flex; gap: 4px; }
+button { font: 12.5px/1.2 var(--mono); cursor: pointer; }
+.segmento button, .pestanas button { appearance: none; background: transparent; color: inherit; border: 1px solid transparent; border-radius: 4px; padding: 6px 8px; }
+.segmento button[aria-pressed="true"] { background: rgba(255,255,255,.14); color: #fff; }
+:root[data-tema="lab"] .segmento button[aria-pressed="true"] { color: #E6E6E6; background: rgba(110,168,255,.2); }
+.pestanas button { color: var(--tenue); border-bottom: 2px solid transparent; border-radius: 0; }
+.pestanas button[aria-pressed="true"] { color: var(--titulo); border-bottom-color: var(--apoya); }
+button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid var(--apoya); outline-offset: 2px; }
+.portada, main { max-width: 1120px; margin: 0 auto; padding: 48px 24px 24px; }
+main { padding-top: 0; }
+h1 { font-size: clamp(34px, 5vw, 56px); line-height: 1.05; letter-spacing: -.02em; margin: 0 0 12px; color: var(--titulo); max-width: 16ch; }
+h2 { font-size: 28px; margin: 0 0 10px; color: var(--titulo); letter-spacing: -.02em; }
+.bajada, .que { color: var(--tinta-2); }
+.ceja { font-size: 10.5px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--tenue); margin: 0 0 6px; }
+section[id] { border-top: 1px solid var(--linea); padding: 36px 0 8px; scroll-margin-top: 12px; }
+.grilla, .escena { display: grid; grid-template-columns: minmax(0,1fr) minmax(280px,1fr); gap: 28px; align-items: start; }
+.panel { background: var(--tarjeta); border: 1px solid var(--linea); border-radius: 6px; padding: 14px; }
+.panel h3 { margin: 0 0 8px; font-size: 15px; color: var(--titulo); }
+.insignia { display: inline-block; font: 600 10px var(--mono); letter-spacing: .06em; text-transform: uppercase; border: 1px solid var(--linea); border-radius: 99px; padding: 2px 7px; color: var(--tenue); }
+.insignia.medido { color: var(--apoya); border-color: var(--apoya); }
+label.fila-slider { display: grid; grid-template-columns: 1fr auto; font-size: 13px; color: var(--tinta-2); }
+label.fila-slider output, .lectura { font-family: var(--mono); color: var(--titulo); }
+input[type="range"] { width: 100%; accent-color: var(--apoya); }
+.lectura { font-size: 13.5px; }
+.formula-box { background: var(--banda); border-radius: 4px; padding: 12px; overflow-x: auto; }
+.formula { font-family: var(--mono); color: var(--titulo); }
+.pasos { padding-bottom: 12vh; }
+.paso { min-height: 62vh; display: flex; align-items: center; }
+.paso:first-child { min-height: 36vh; align-items: flex-start; }
+.tarjeta { background: var(--tarjeta); border: 1px solid var(--linea); border-radius: 6px; padding: 16px; opacity: .4; }
+.paso.activo .tarjeta { opacity: 1; }
+.escena-fig { position: sticky; top: 12px; max-height: calc(100vh - 20px); overflow: auto; }
+svg { width: 100%; height: auto; display: block; }
+svg text { font-family: var(--sans); font-size: 12px; fill: var(--tinta-2); }
+.relleno-apoya { fill: var(--apoya); } .relleno-rechaza { fill: var(--rechaza); } .relleno-control { fill: var(--control); }
+.trazo-eje { stroke: var(--eje); fill: none; } .trazo-apoya { stroke: var(--apoya); fill: none; }
+a { color: var(--apoya); }
+code { font-family: var(--mono); font-size: .86em; background: var(--marca); padding: 1px 5px; border-radius: 3px; }
+.cierre { font-size: 13px; color: var(--tinta-2); border-top: 1px solid var(--linea); margin-top: 28px; padding-top: 16px; }
+@media (max-width: 900px) {
+  .grilla, .escena { grid-template-columns: 1fr; }
+  .paso, .paso:first-child { min-height: 0; display: block; margin-bottom: 12px; }
+  .tarjeta { opacity: 1; }
+  .escena-fig { position: relative; }
+}
+</style>
+</head>
+<body>
+<div id="progreso"></div>
+<div class="barra-sup"><div class="fila">
+  <span><b>Persona Patch</b> · plantilla de explainer</span>
+  <div class="segmento" role="group" aria-label="Paleta">
+    <button type="button" id="tema-editorial" aria-pressed="true">Editorial</button>
+    <button type="button" id="tema-lab" aria-pressed="false">Laboratorio</button>
+  </div>
+</div></div>
+<header class="portada">
+  <p class="ceja">Plantilla · no publicar así</p>
+  <h1>Título de la cuenta</h1>
+  <p class="bajada">Una frase de qué se va a poder mover. Copiá este archivo a <code>docs/theory/&lt;slug&gt;.html</code>. La guía está en <code>.cursor/skills/theory-html-explainer/SKILL.md</code>.</p>
+</header>
+<main>
+<section id="sec-ejemplo">
+  <p class="ceja">1 · Un control</p>
+  <h2>Una palanca, un número</h2>
+  <div class="grilla">
+    <div>
+      <p>El párrafo dice qué mide la cifra y de dónde sale. Si el número es de un paper, la insignia es «medido». Si el slider solo existe para ver la forma de la cuenta, es «ilustración».</p>
+      <div class="formula-box"><div class="formula">valor = base + paso · t</div></div>
+    </div>
+    <div class="panel">
+      <h3>Ejemplo <span class="insignia">ilustración</span></h3>
+      <label class="fila-slider" for="t">t <output id="t-out">0,40</output></label>
+      <input id="t" type="range" min="0" max="1" value="0.4" step="0.01">
+      <p class="lectura" id="lectura" aria-live="polite"></p>
+      <svg id="svg" role="img" aria-label="Barra de ejemplo"></svg>
+    </div>
+  </div>
+</section>
+<section id="sec-escena">
+  <p class="ceja">2 · Escena</p>
+  <h2>El texto scrollea, la figura queda</h2>
+  <div class="escena" id="escena" data-estado="0">
+    <div class="pasos">
+      <div class="paso activo"><div class="tarjeta">
+        <p class="ceja">Paso 1</p>
+        <h2>Primero la definición</h2>
+        <p>En desktop, este bloque se prende cuando entra al medio de la pantalla. La figura de la derecha no se va.</p>
+      </div></div>
+      <div class="paso"><div class="tarjeta">
+        <p class="ceja">Paso 2</p>
+        <h2>Después el contraste</h2>
+        <p>El script escribe <code>data-estado</code> en la escena. Ahí se cambia qué serie está marcada.</p>
+      </div></div>
+    </div>
+    <div class="escena-fig"><div class="panel">
+      <h3>Serie <span class="insignia medido">medido</span></h3>
+      <div class="pestanas" id="tabs">
+        <button type="button" data-serie="a" aria-pressed="true">Serie A</button>
+        <button type="button" data-serie="b" aria-pressed="false">Serie B</button>
+      </div>
+      <svg id="svg-serie" role="img" aria-label="Dos series de ejemplo"></svg>
+      <p class="lectura" id="lectura-serie"></p>
+    </div></div>
+  </div>
+  <div class="cierre">
+    <p>Reemplazá los números de <code>DATA</code> en el script. No dejes esta portada. Ejemplo completo: <a href="metricas-rfc-y-papers.html">métricas del RFC y de los papers</a>.</p>
+  </div>
+</section>
+</main>
+<script>
+(function () {
+  "use strict";
+  var NS = "http://www.w3.org/2000/svg";
+  // SLOT: published numbers live here. Assert them. Do not present toy values as measurements.
+  var DATA = {
+    base: 10,
+    paso: 40,
+    serieA: [2, 5, 9],
+    serieB: [8, 3, 4]
+  };
+  function exigir(ok, msg) { if (!ok) throw new Error(msg); }
+  function $(id) { var n = document.getElementById(id); exigir(n, "falta #" + id); return n; }
+  function coma(n, d) {
+    var neg = n < 0, s = Math.abs(n).toFixed(d), p = s.split(".");
+    return (neg ? "−" : "") + p[0] + (d ? "," + p[1] : "");
+  }
+  function vaciar(n) { while (n.firstChild) n.removeChild(n.firstChild); }
+  function el(tag, attrs, padre) {
+    var node = document.createElementNS(NS, tag);
+    Object.keys(attrs).forEach(function (k) { if (attrs[k] != null) node.setAttribute(k, attrs[k]); });
+    if (padre) padre.appendChild(node);
+    return node;
+  }
+  function texto(padre, x, y, str) {
+    var t = el("text", { x: x, y: y }, padre);
+    t.textContent = str;
+    return t;
+  }
+  exigir(DATA.serieA.length === DATA.serieB.length, "series");
+
+  function aplicarTema(tema) {
+    document.documentElement.dataset.tema = tema;
+    $("tema-editorial").setAttribute("aria-pressed", tema === "editorial" ? "true" : "false");
+    $("tema-lab").setAttribute("aria-pressed", tema === "lab" ? "true" : "false");
+    try { localStorage.setItem("persona-patch-teoria-tema", tema); } catch (err) {}
+  }
+  $("tema-editorial").addEventListener("click", function () { aplicarTema("editorial"); });
+  $("tema-lab").addEventListener("click", function () { aplicarTema("lab"); });
+  aplicarTema(document.documentElement.dataset.tema === "lab" ? "lab" : "editorial");
+
+  function pintar() {
+    var t = Number($("t").value);
+    $("t-out").textContent = coma(t, 2);
+    var valor = DATA.base + DATA.paso * t;
+    $("lectura").textContent = "valor = " + coma(valor, 1) + ". Ilustración, no es una medición.";
+    var svg = $("svg");
+    vaciar(svg);
+    svg.setAttribute("viewBox", "0 0 640 80");
+    el("line", { x1: 16, y1: 50, x2: 624, y2: 50, class: "trazo-eje" }, svg);
+    el("rect", { x: 16, y: 28, width: Math.max(2, t * 560), height: 18, class: "relleno-apoya", rx: 2 }, svg);
+    texto(svg, 24 + t * 560, 42, coma(valor, 1));
+  }
+  $("t").addEventListener("input", pintar);
+  pintar();
+
+  var serie = "a";
+  function pintarSerie() {
+    var vals = serie === "a" ? DATA.serieA : DATA.serieB;
+    var svg = $("svg-serie");
+    vaciar(svg);
+    svg.setAttribute("viewBox", "0 0 640 160");
+    var max = 10;
+    vals.forEach(function (v, i) {
+      var x = 40 + i * 180;
+      var h = (v / max) * 110;
+      el("rect", { x: x, y: 130 - h, width: 64, height: h, class: serie === "a" ? "relleno-apoya" : "relleno-rechaza", rx: 2 }, svg);
+      texto(svg, x, 148, "p" + (i + 1));
+      texto(svg, x, 130 - h - 6, coma(v, 0));
+    });
+    $("lectura-serie").textContent = (serie === "a" ? "Serie A" : "Serie B") + " · estado de la escena " + ($("escena").dataset.estado || "0") + ".";
+  }
+  $("tabs").addEventListener("click", function (e) {
+    var b = e.target.closest("button");
+    if (!b) return;
+    serie = b.getAttribute("data-serie");
+    Array.prototype.forEach.call($("tabs").querySelectorAll("button"), function (x) {
+      x.setAttribute("aria-pressed", x === b ? "true" : "false");
+    });
+    pintarSerie();
+  });
+  pintarSerie();
+
+  var esc = $("escena");
+  var pasos = Array.prototype.slice.call(esc.querySelectorAll(".paso"));
+  function setEstado(i) {
+    esc.dataset.estado = String(i);
+    pasos.forEach(function (p, j) { p.classList.toggle("activo", j === i); });
+    pintarSerie();
+  }
+  if ("IntersectionObserver" in window && matchMedia("(min-width: 901px)").matches) {
+    var obs = new IntersectionObserver(function (entries) {
+      entries.forEach(function (en) { if (en.isIntersecting) setEstado(pasos.indexOf(en.target)); });
+    }, { rootMargin: "-45% 0px -45% 0px" });
+    pasos.forEach(function (p) { obs.observe(p); });
+  }
+  var progreso = $("progreso");
+  addEventListener("scroll", function () {
+    var max = document.documentElement.scrollHeight - innerHeight;
+    progreso.style.transform = "scaleX(" + (max > 0 ? scrollY / max : 0) + ")";
+  }, { passive: true });
+  window.__plantillaLista = true;
+})();
+</script>
+</body>
+</html>
