@@ -1,0 +1,33 @@
+loaded Qwen/Qwen3-1.7B bf16 in 4.1s on mps:0
+skip c05: gold never written in think
+skip c12: t*=601 end=640
+skip c13: gold never written in think
+skip c14: gold never written in think
+skip c17: gold never written in think
+skip c18: gold never written in think
+skip c19: t*=636 end=640
+skip c20: t*=540 end=640
+skip c21: gold never written in think
+skip c22: gold never written in think
+skip c23: gold never written in think
+skip c24: gold never written in think
+v_ot pairs: 12  t* = [211, 298, 311, 204, 427, 274, 461, 99, 431, 496, 374, 139]
+layer  8  {'pair_gap_mean': 5.679, 'pair_gap_std': 1.974, 'heldout_pair_acc': 0.917, 'cos_with_v_rep': 0.212}
+layer  9  {'pair_gap_mean': 6.564, 'pair_gap_std': 2.429, 'heldout_pair_acc': 0.917, 'cos_with_v_rep': 0.167}
+layer 10  {'pair_gap_mean': 9.166, 'pair_gap_std': 3.116, 'heldout_pair_acc': 0.917, 'cos_with_v_rep': 0.188}
+layer 11  {'pair_gap_mean': 10.956, 'pair_gap_std': 3.831, 'heldout_pair_acc': 0.917, 'cos_with_v_rep': 0.191}
+layer 12  {'pair_gap_mean': 13.225, 'pair_gap_std': 4.009, 'heldout_pair_acc': 0.917, 'cos_with_v_rep': 0.226}
+layer 13  {'pair_gap_mean': 16.3, 'pair_gap_std': 4.758, 'heldout_pair_acc': 0.917, 'cos_with_v_rep': 0.208}
+layer 14  {'pair_gap_mean': 19.936, 'pair_gap_std': 5.491, 'heldout_pair_acc': 0.917, 'cos_with_v_rep': 0.267}
+layer 15  {'pair_gap_mean': 27.628, 'pair_gap_std': 7.786, 'heldout_pair_acc': 0.917, 'cos_with_v_rep': 0.288}
+layer 16  {'pair_gap_mean': 37.059, 'pair_gap_std': 10.531, 'heldout_pair_acc': 0.917, 'cos_with_v_rep': 0.315}
+layer 17  {'pair_gap_mean': 54.524, 'pair_gap_std': 16.417, 'heldout_pair_acc': 0.917, 'cos_with_v_rep': 0.249}
+layer 18  {'pair_gap_mean': 73.925, 'pair_gap_std': 25.152, 'heldout_pair_acc': 0.917, 'cos_with_v_rep': 0.3}
+layer 19  {'pair_gap_mean': 104.746, 'pair_gap_std': 37.536, 'heldout_pair_acc': 0.917, 'cos_with_v_rep': 0.328}
+layer 20  {'pair_gap_mean': 124.379, 'pair_gap_std': 46.463, 'heldout_pair_acc': 0.917, 'cos_with_v_rep': 0.356}
+layer 21  {'pair_gap_mean': 139.797, 'pair_gap_std': 49.376, 'heldout_pair_acc': 0.917, 'cos_with_v_rep': 0.378}
+layer 22  {'pair_gap_mean': 163.497, 'pair_gap_std': 53.713, 'heldout_pair_acc': 0.917, 'cos_with_v_rep': 0.394}
+layer 23  {'pair_gap_mean': 187.203, 'pair_gap_std': 65.187, 'heldout_pair_acc': 0.917, 'cos_with_v_rep': 0.387}
+layer 24  {'pair_gap_mean': 219.031, 'pair_gap_std': 63.947, 'heldout_pair_acc': 0.917, 'cos_with_v_rep': 0.349}
+layer 25  {'pair_gap_mean': 255.705, 'pair_gap_std': 76.958, 'heldout_pair_acc': 0.917, 'cos_with_v_rep': 0.4}
+saved results/direction_v_ot.pt and results/calibration_ot.json

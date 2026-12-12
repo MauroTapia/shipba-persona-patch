@@ -1,0 +1,14 @@
+base                       forced-at-cap pass = 5/12  e01+ e02- e03- e04+ e05- e06- e07- e08+ e09+ e10- e11+ e12-
+harness                    forced-at-cap pass = 5/12  e01+ e02- e03- e04+ e05- e06- e07- e08- e09- e10+ e11+ e12+
+patch_L15-18_a1.0          forced-at-cap pass = 0/4  e01- e04- e09- e12-
+patch_L15-18_a1.5          forced-at-cap pass = 3/4  e01+ e04+ e09+ e12-
+patch_L15-18_a2.0          forced-at-cap pass = 1/4  e01- e04- e09+ e12-
+patch_L20-23_a1.0          forced-at-cap pass = 1/4  e01+ e04- e09- e12-
+patch_L20-23_a1.5          forced-at-cap pass = 1/4  e01- e04+ e09- e12-
+patch_L20-23_a2.0          forced-at-cap pass = 1/4  e01+ e04- e09- e12-
+patch_L15-18_a1.0          forced-at-cap pass = 2/4  e01+ e04+ e09- e12-
+patch_L15-18_a1.5          forced-at-cap pass = 1/4  e01- e04+ e09- e12-
+patch_L15-18_a2.0          forced-at-cap pass = 1/4  e01- e04- e09+ e12-
+patch_L20-23_a1.0          forced-at-cap pass = 2/4  e01+ e04+ e09- e12-
+patch_L20-23_a1.5          forced-at-cap pass = 2/4  e01- e04+ e09+ e12-
+patch_L20-23_a2.0          forced-at-cap pass = 1/4  e01+ e04- e09- e12-

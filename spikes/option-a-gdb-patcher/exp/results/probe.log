@@ -1,0 +1,4 @@
+clean {15: {'pre_loop': -20.844, 'loop': -13.277}, 16: {'pre_loop': -25.819, 'loop': -14.354}, 17: {'pre_loop': -11.32, 'loop': 1.351}, 18: {'pre_loop': 3.945, 'loop': 21.008}}
+patch_a1.5 {15: {'pre_loop': -20.361, 'loop': -15.611}, 16: {'pre_loop': -26.539, 'loop': -22.835}, 17: {'pre_loop': -9.088, 'loop': -6.831}, 18: {'pre_loop': 1.644, 'loop': 8.581}}
+patch_a2.0 {15: {'pre_loop': -20.199, 'loop': -16.387}, 16: {'pre_loop': -26.766, 'loop': -25.533}, 17: {'pre_loop': -8.344, 'loop': -9.011}, 18: {'pre_loop': 0.715, 'loop': 5.055}}
+random_a2.0 {15: {'pre_loop': -20.843, 'loop': -13.275}, 16: {'pre_loop': -25.875, 'loop': -14.444}, 17: {'pre_loop': -11.441, 'loop': 1.184}, 18: {'pre_loop': 3.863, 'loop': 20.94}}

@@ -1,0 +1,40 @@
+{
+ "machine": "Apple M5",
+ "ram_gb": 16.0,
+ "macos": "26.6.2",
+ "torch": "2.15.0",
+ "device": "mps",
+ "decoding": "greedy, HF generate, KV cache on",
+ "results": [
+  {
+   "dtype": "bfloat16",
+   "batch_size": 1,
+   "new_tokens": 256,
+   "prompt_tokens": 39,
+   "load_s": 5.17,
+   "tok_s_runs": [
+    30.69,
+    30.81,
+    30.7
+   ],
+   "tok_s_median": 30.7,
+   "mps_alloc_gb": 3.46,
+   "mps_driver_gb": 4.08
+  },
+  {
+   "dtype": "float16",
+   "batch_size": 1,
+   "new_tokens": 256,
+   "prompt_tokens": 39,
+   "load_s": 4.6,
+   "tok_s_runs": [
+    29.33,
+    29.19,
+    29.07
+   ],
+   "tok_s_median": 29.19,
+   "mps_alloc_gb": 3.46,
+   "mps_driver_gb": 4.08
+  }
+ ]
+}
