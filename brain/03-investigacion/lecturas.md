@@ -16,6 +16,8 @@ Leer primero los posts (cortos y en lenguaje simple); de los papers, solo resume
 
 Representation Engineering (Zou et al.) se puede saltear: está cubierto por los anteriores.
 
+7. [Sparks of Weight-Space Programming](https://rikiyat.github.io/blog/weight-space-programming/) y la [réplica de UCSD](https://zhi0467.github.io/posts/2026/post6/) (20 min). El edit de Astra es el mismo rango 1 del RFC. Nota nuestra: [astra-weight-space-programming.md](astra-weight-space-programming.md).
+
 ## Práctica
 
 Después de leer, encontrar una perilla con las propias manos en un modelo chico (Colab o Kaggle): el tutorial de steering de nnsight o ARENA.
@@ -26,3 +28,4 @@ Después de leer, encontrar una perilla con las propias manos en un modelo chico
 - [clarifying-EM/model-organisms-for-EM](https://github.com/clarifying-EM/model-organisms-for-EM)
 - [safety-research/persona_vectors](https://github.com/safety-research/persona_vectors)
 - [ModelOrganismsForEM en Hugging Face](https://huggingface.co/ModelOrganismsForEM): modelos y datasets
+- [Zhi0467/astra-weight-edit-as-steering](https://github.com/Zhi0467/astra-weight-edit-as-steering): réplica del edit de Astra como steering de rango 1

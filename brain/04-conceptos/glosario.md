@@ -51,3 +51,19 @@
 **Subconjunto.** Usar una muestra al azar del examen (500 de MMLU, 200 de GSM8K) para no gastar horas de GPU. Siempre el mismo antes y después.
 
 **Curva de Pareto.** Gráfico con "cuánto bajó lo malo" en un eje y "cuánta capacidad se perdió" en el otro, para comparar métodos. Es el gráfico central del pitch.
+
+**LOQO (Leave-One-Question-Out).** La dirección se arma dejando una pregunta afuera y el AUROC se mide en esa pregunta. Si el detector solo memorizó palabras de una pregunta, ese número se cae. El in-sample, medido en las mismas preguntas con las que se armó la dirección, queda más alto y no es el que citamos.
+
+**Coseno entre direcciones.** `cos(d_EM, d_diff)` dice si la perilla de persona apunta para el mismo lado que el desplazamiento grueso del fine-tune. Cerca de 0, son cosas distintas: sacar la persona no es deshacer el entrenamiento.
+
+## Weight-Space Programming
+
+**Weight-Space Programming.** Tratar los pesos como un programa que se lee y se edita sin gradiente. El caso que nos importa es el de Astra sobre los loops de Qwen3.5-0.8B. La cuenta, cuando la fuerza es lineal, es el mismo parche de rango 1 del RFC. Nota: [Astra](../03-investigacion/astra-weight-space-programming.md).
+
+**Vector de sensado.** En el steering que depende del contexto hay dos flechas. `v` dice para dónde empujar. `s` dice con qué fuerza, según la activación de ese token. Si `s` es paralelo a `v`, el edit es `W' = W − α v vᵀ W`. Con `α = 1` y `v` unitario, es nuestra ablación horneada.
+
+**Tasa de loops.** Fracción de respuestas que se traban repitiendo un tramo. En la réplica de Astra, un loop es una secuencia de 30 tokens que aparece al menos 20 veces. No usa juez.
+
+**Tope de tokens (cap hit).** Fracción de respuestas que se comen todo el presupuesto de tokens y se cortan ahí. Es el compañero de la tasa de loops: una respuesta trabada casi siempre llega al tope.
+
+**Tokens por respuesta.** Largo medio de la generación. Si el modelo loopea, ese promedio se va hacia el tope. Bajarlo solo vale si la accuracy no se cae con él.

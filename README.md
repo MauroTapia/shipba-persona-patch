@@ -6,6 +6,8 @@ Second brain y repo del proyecto para la hackatón **ShipBA** (domingo 13/12/202
 
 **Estado:** dos productos propuestos. El escáner sigue en `brain/02-producto/decisiones/ADR-001-producto.md`. Option A (gdb para LLMs, el plan listo para el domingo) está en `docs/rfc-01-gdb-llm-weight-patcher.md` y el spike en `spikes/option-a-gdb-patcher/`. Ver `brain/02-producto/decisiones/ADR-002-gdb-llm.md`.
 
+**Métricas, para leerlas:** [página interactiva](docs/theory/metricas-rfc-y-papers.html) (un solo HTML, se abre en el navegador sin servidor). Estrategia de producto contra harness: `brain/02-producto/producto-vs-harness.md`.
+
 ## Cómo está organizado
 
 | Carpeta | Qué hay |
@@ -19,6 +21,7 @@ Second brain y repo del proyecto para la hackatón **ShipBA** (domingo 13/12/202
 | `brain/06-pitch/` | Jurado, guion y preguntas esperadas. |
 | `brain/07-diseno/` | Dirección visual de la web y la demo. |
 | `brain/08-bitacora/` | Un archivo por día con lo que se hizo y se decidió. |
+| `docs/theory/` | Explainers HTML autocontenidos. Plantilla en `_template.html`. |
 | `docs/` | RFCs de ejecución. Option A: `docs/rfc-01-gdb-llm-weight-patcher.md`. |
 | `spikes/option-a-gdb-patcher/` | Spike del breakpoint y del parche de rango 1. Corre sin GPU en `--mode synthetic`. |
 | `core/ evals/ infra/ cli/ web/` | Código (vacío hasta confirmar el reglamento sobre código previo). |
