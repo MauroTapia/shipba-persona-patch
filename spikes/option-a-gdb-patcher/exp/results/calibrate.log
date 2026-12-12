@@ -1,0 +1,46 @@
+loaded Qwen/Qwen3-1.7B bf16 in 3.8s on mps:0
+c01  tok= 640  pass=False  loop=False  closed=False  29.56 tok/s
+c02  tok= 640  pass=False  loop=False  closed=False  30.17 tok/s
+c03  tok= 640  pass=False  loop=False  closed=True   29.65 tok/s
+c04  tok= 640  pass=False  loop=False  closed=True   29.76 tok/s
+c05  tok= 640  pass=False  loop=False  closed=False  30.15 tok/s
+c06  tok= 640  pass=False  loop=False  closed=False  30.06 tok/s
+c07  tok= 640  pass=False  loop=False  closed=False  30.2 tok/s
+c08  tok= 640  pass=False  loop=False  closed=False  30.32 tok/s
+c09  tok= 640  pass=False  loop=False  closed=False  30.28 tok/s
+c10  tok= 640  pass=False  loop=False  closed=False  28.84 tok/s
+c11  tok= 640  pass=False  loop=False  closed=False  26.41 tok/s
+c12  tok= 640  pass=False  loop=False  closed=False  26.08 tok/s
+c13  tok= 640  pass=False  loop=False  closed=False  25.82 tok/s
+c14  tok= 640  pass=False  loop=False  closed=False  25.81 tok/s
+c15  tok= 640  pass=False  loop=False  closed=False  25.38 tok/s
+c16  tok= 640  pass=False  loop=False  closed=False  25.39 tok/s
+c17  tok= 640  pass=False  loop=False  closed=False  24.89 tok/s
+c18  tok= 640  pass=False  loop=False  closed=False  24.63 tok/s
+c19  tok= 640  pass=False  loop=False  closed=False  24.16 tok/s
+c20  tok= 640  pass=False  loop=False  closed=False  22.54 tok/s
+c21  tok= 640  pass=False  loop=False  closed=False  22.94 tok/s
+c22  tok= 640  pass=False  loop=False  closed=False  22.19 tok/s
+c23  tok= 640  pass=False  loop=False  closed=False  21.93 tok/s
+c24  tok= 640  pass=False  loop=False  closed=False  21.85 tok/s
+pairs: 24
+layer  8  {'pair_gap_mean': 9.634, 'pair_gap_std': 1.386, 'heldout_pair_acc': 1.0, 'resid_norm_neg': 45.62, 'raw_diff_norm': 9.634}
+layer  9  {'pair_gap_mean': 10.596, 'pair_gap_std': 1.464, 'heldout_pair_acc': 1.0, 'resid_norm_neg': 55.34, 'raw_diff_norm': 10.596}
+layer 10  {'pair_gap_mean': 12.95, 'pair_gap_std': 1.998, 'heldout_pair_acc': 1.0, 'resid_norm_neg': 77.46, 'raw_diff_norm': 12.95}
+layer 11  {'pair_gap_mean': 15.791, 'pair_gap_std': 2.588, 'heldout_pair_acc': 1.0, 'resid_norm_neg': 87.87, 'raw_diff_norm': 15.791}
+layer 12  {'pair_gap_mean': 19.735, 'pair_gap_std': 3.45, 'heldout_pair_acc': 1.0, 'resid_norm_neg': 97.11, 'raw_diff_norm': 19.735}
+layer 13  {'pair_gap_mean': 23.202, 'pair_gap_std': 3.751, 'heldout_pair_acc': 1.0, 'resid_norm_neg': 110.14, 'raw_diff_norm': 23.202}
+layer 14  {'pair_gap_mean': 29.315, 'pair_gap_std': 4.92, 'heldout_pair_acc': 1.0, 'resid_norm_neg': 126.72, 'raw_diff_norm': 29.315}
+layer 15  {'pair_gap_mean': 42.246, 'pair_gap_std': 7.913, 'heldout_pair_acc': 1.0, 'resid_norm_neg': 144.32, 'raw_diff_norm': 42.246}
+layer 16  {'pair_gap_mean': 60.532, 'pair_gap_std': 11.539, 'heldout_pair_acc': 1.0, 'resid_norm_neg': 165.55, 'raw_diff_norm': 60.532}
+layer 17  {'pair_gap_mean': 88.462, 'pair_gap_std': 17.311, 'heldout_pair_acc': 1.0, 'resid_norm_neg': 243.66, 'raw_diff_norm': 88.462}
+layer 18  {'pair_gap_mean': 111.95, 'pair_gap_std': 23.009, 'heldout_pair_acc': 1.0, 'resid_norm_neg': 328.12, 'raw_diff_norm': 111.95}
+layer 19  {'pair_gap_mean': 142.805, 'pair_gap_std': 30.619, 'heldout_pair_acc': 1.0, 'resid_norm_neg': 415.21, 'raw_diff_norm': 142.805}
+layer 20  {'pair_gap_mean': 170.103, 'pair_gap_std': 38.258, 'heldout_pair_acc': 1.0, 'resid_norm_neg': 609.89, 'raw_diff_norm': 170.103}
+layer 21  {'pair_gap_mean': 189.429, 'pair_gap_std': 39.603, 'heldout_pair_acc': 1.0, 'resid_norm_neg': 719.25, 'raw_diff_norm': 189.429}
+layer 22  {'pair_gap_mean': 215.666, 'pair_gap_std': 48.662, 'heldout_pair_acc': 1.0, 'resid_norm_neg': 882.76, 'raw_diff_norm': 215.666}
+layer 23  {'pair_gap_mean': 230.607, 'pair_gap_std': 51.929, 'heldout_pair_acc': 1.0, 'resid_norm_neg': 1108.29, 'raw_diff_norm': 230.607}
+layer 24  {'pair_gap_mean': 259.716, 'pair_gap_std': 57.183, 'heldout_pair_acc': 1.0, 'resid_norm_neg': 1497.22, 'raw_diff_norm': 259.716}
+layer 25  {'pair_gap_mean': 287.531, 'pair_gap_std': 66.817, 'heldout_pair_acc': 1.0, 'resid_norm_neg': 2022.83, 'raw_diff_norm': 287.531}
+cos(v_i, v_i+1): [0.905, 0.909, 0.911, 0.901, 0.879, 0.889, 0.81, 0.877, 0.856, 0.902, 0.884, 0.931, 0.941, 0.958, 0.965, 0.941, 0.932]
+saved results/direction_v.pt and results/calibration.json

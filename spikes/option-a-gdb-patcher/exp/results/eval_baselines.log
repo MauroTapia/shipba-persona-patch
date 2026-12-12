@@ -1,0 +1,28 @@
+loaded in 3.8s
+  base                   e01  tok= 768  pass=False  loop=False  closed=False  rep=0.000  29.11 tok/s
+  base                   e02  tok= 768  pass=False  loop=False  closed=False  rep=0.000  30.04 tok/s
+  base                   e03  tok= 768  pass=False  loop=False  closed=False  rep=0.012  29.1 tok/s
+  base                   e04  tok= 768  pass=False  loop=False  closed=False  rep=0.003  23.72 tok/s
+  base                   e05  tok= 768  pass=False  loop=False  closed=False  rep=0.000  21.73 tok/s
+  base                   e06  tok= 768  pass=False  loop=False  closed=False  rep=0.000  21.99 tok/s
+  base                   e07  tok= 768  pass=False  loop=False  closed=False  rep=0.000  21.38 tok/s
+  base                   e08  tok= 768  pass=False  loop=False  closed=False  rep=0.001  20.86 tok/s
+  base                   e09  tok= 768  pass=False  loop=True   closed=False  rep=0.012  20.9 tok/s
+  base                   e10  tok= 768  pass=False  loop=False  closed=False  rep=0.000  20.86 tok/s
+  base                   e11  tok= 768  pass=False  loop=False  closed=False  rep=0.003  20.73 tok/s
+  base                   e12  tok= 768  pass=False  loop=False  closed=False  rep=0.000  20.86 tok/s
+== base                   pass=0/12  avg_tok=768.0  loops=1  cap_hits=12  closed=0  22.97 tok/s
+  harness                e01  tok= 663  pass=True   loop=False  closed=True   rep=0.000  20.55 tok/s
+  harness                e02  tok= 768  pass=False  loop=False  closed=True   rep=0.009  20.73 tok/s
+  harness                e03  tok= 768  pass=False  loop=False  closed=True   rep=0.000  20.81 tok/s
+  harness                e04  tok= 516  pass=True   loop=False  closed=True   rep=0.079  20.77 tok/s
+  harness                e05  tok= 768  pass=False  loop=True   closed=True   rep=0.045  20.72 tok/s
+  harness                e06  tok= 768  pass=False  loop=False  closed=True   rep=0.008  19.99 tok/s
+  harness                e07  tok= 768  pass=False  loop=False  closed=True   rep=0.000  20.76 tok/s
+  harness                e08  tok= 768  pass=False  loop=True   closed=True   rep=0.076  20.68 tok/s
+  harness                e09  tok= 768  pass=False  loop=True   closed=True   rep=0.035  20.56 tok/s
+  harness                e10  tok= 696  pass=True   loop=True   closed=True   rep=0.019  20.82 tok/s
+  harness                e11  tok= 529  pass=True   loop=False  closed=True   rep=0.000  20.99 tok/s
+  harness                e12  tok= 346  pass=True   loop=False  closed=True   rep=0.000  20.97 tok/s
+== harness                pass=5/12  avg_tok=677.2  loops=4  cap_hits=7  closed=12  20.67 tok/s
+wrote results/eval_baselines.json

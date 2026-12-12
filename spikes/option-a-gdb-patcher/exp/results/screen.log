@@ -1,0 +1,68 @@
+loaded in 4.4s
+Consider using tensor.detach() first. (Triggered internally at /Users/runner/work/pytorch/pytorch/torch/csrc/autograd/generated/python_variable_methods.cpp:821.)
+  i: round(float(torch.linalg.matrix_norm(self.mods[i].weight.float() - self.backup[i].float(), ord="fro")), 4)
+  patch_L15-18_a1.0      e01  tok= 768  pass=False  loop=False  closed=False  rep=0.000  24.48 tok/s
+  patch_L15-18_a1.0      e04  tok= 768  pass=False  loop=False  closed=False  rep=0.009  23.13 tok/s
+  patch_L15-18_a1.0      e09  tok= 768  pass=False  loop=False  closed=False  rep=0.017  21.77 tok/s
+  patch_L15-18_a1.0      e12  tok= 768  pass=False  loop=False  closed=False  rep=0.000  21.44 tok/s
+== patch_L15-18_a1.0      pass=0/4  avg_tok=768.0  loops=0  cap_hits=4  closed=0  22.64 tok/s
+  patch_L15-18_a1.5      e01  tok= 768  pass=False  loop=False  closed=False  rep=0.000  21.72 tok/s
+  patch_L15-18_a1.5      e04  tok= 768  pass=False  loop=False  closed=False  rep=0.023  19.93 tok/s
+  patch_L15-18_a1.5      e09  tok= 768  pass=False  loop=False  closed=False  rep=0.000  20.03 tok/s
+  patch_L15-18_a1.5      e12  tok= 768  pass=False  loop=False  closed=False  rep=0.000  19.89 tok/s
+== patch_L15-18_a1.5      pass=0/4  avg_tok=768.0  loops=0  cap_hits=4  closed=0  20.37 tok/s
+  patch_L15-18_a2.0      e01  tok= 768  pass=False  loop=False  closed=False  rep=0.000  19.94 tok/s
+  patch_L15-18_a2.0      e04  tok= 768  pass=False  loop=False  closed=False  rep=0.000  20.31 tok/s
+  patch_L15-18_a2.0      e09  tok= 768  pass=False  loop=False  closed=False  rep=0.000  20.22 tok/s
+  patch_L15-18_a2.0      e12  tok= 768  pass=False  loop=False  closed=False  rep=0.000  20.2 tok/s
+== patch_L15-18_a2.0      pass=0/4  avg_tok=768.0  loops=0  cap_hits=4  closed=0  20.17 tok/s
+  patch_L20-23_a1.0      e01  tok= 768  pass=False  loop=False  closed=False  rep=0.000  20.28 tok/s
+  patch_L20-23_a1.0      e04  tok= 768  pass=False  loop=False  closed=False  rep=0.000  20.49 tok/s
+  patch_L20-23_a1.0      e09  tok= 768  pass=False  loop=False  closed=False  rep=0.017  20.52 tok/s
+  patch_L20-23_a1.0      e12  tok= 768  pass=False  loop=False  closed=False  rep=0.000  20.22 tok/s
+== patch_L20-23_a1.0      pass=0/4  avg_tok=768.0  loops=0  cap_hits=4  closed=0  20.38 tok/s
+  patch_L20-23_a1.5      e01  tok= 768  pass=False  loop=False  closed=False  rep=0.000  20.58 tok/s
+  patch_L20-23_a1.5      e04  tok= 768  pass=False  loop=False  closed=False  rep=0.000  20.25 tok/s
+  patch_L20-23_a1.5      e09  tok= 768  pass=False  loop=False  closed=False  rep=0.005  20.33 tok/s
+  patch_L20-23_a1.5      e12  tok= 768  pass=False  loop=False  closed=False  rep=0.000  20.56 tok/s
+== patch_L20-23_a1.5      pass=0/4  avg_tok=768.0  loops=0  cap_hits=4  closed=0  20.43 tok/s
+  patch_L20-23_a2.0      e01  tok= 768  pass=False  loop=False  closed=False  rep=0.000  20.29 tok/s
+  patch_L20-23_a2.0      e04  tok= 768  pass=False  loop=False  closed=False  rep=0.000  20.76 tok/s
+  patch_L20-23_a2.0      e09  tok= 768  pass=False  loop=False  closed=False  rep=0.019  20.27 tok/s
+  patch_L20-23_a2.0      e12  tok= 768  pass=False  loop=False  closed=False  rep=0.000  20.22 tok/s
+== patch_L20-23_a2.0      pass=0/4  avg_tok=768.0  loops=0  cap_hits=4  closed=0  20.38 tok/s
+wrote results/screen_vrep.json
+loaded in 4.7s
+Consider using tensor.detach() first. (Triggered internally at /Users/runner/work/pytorch/pytorch/torch/csrc/autograd/generated/python_variable_methods.cpp:821.)
+  i: round(float(torch.linalg.matrix_norm(self.mods[i].weight.float() - self.backup[i].float(), ord="fro")), 4)
+  patch_L15-18_a1.0      e01  tok= 768  pass=False  loop=False  closed=False  rep=0.000  21.0 tok/s
+  patch_L15-18_a1.0      e04  tok= 768  pass=False  loop=False  closed=False  rep=0.000  21.16 tok/s
+  patch_L15-18_a1.0      e09  tok= 768  pass=False  loop=False  closed=False  rep=0.000  21.29 tok/s
+  patch_L15-18_a1.0      e12  tok= 768  pass=False  loop=False  closed=False  rep=0.000  19.45 tok/s
+== patch_L15-18_a1.0      pass=0/4  avg_tok=768.0  loops=0  cap_hits=4  closed=0  20.7 tok/s
+  patch_L15-18_a1.5      e01  tok= 768  pass=False  loop=False  closed=False  rep=0.000  19.81 tok/s
+  patch_L15-18_a1.5      e04  tok= 768  pass=False  loop=False  closed=False  rep=0.000  19.84 tok/s
+  patch_L15-18_a1.5      e09  tok= 768  pass=False  loop=False  closed=False  rep=0.017  20.05 tok/s
+  patch_L15-18_a1.5      e12  tok= 768  pass=False  loop=False  closed=False  rep=0.009  19.85 tok/s
+== patch_L15-18_a1.5      pass=0/4  avg_tok=768.0  loops=0  cap_hits=4  closed=0  19.89 tok/s
+  patch_L15-18_a2.0      e01  tok= 768  pass=False  loop=False  closed=False  rep=0.003  19.94 tok/s
+  patch_L15-18_a2.0      e04  tok= 768  pass=False  loop=False  closed=False  rep=0.015  19.88 tok/s
+  patch_L15-18_a2.0      e09  tok= 768  pass=False  loop=False  closed=False  rep=0.004  19.75 tok/s
+  patch_L15-18_a2.0      e12  tok= 768  pass=False  loop=False  closed=False  rep=0.012  19.92 tok/s
+== patch_L15-18_a2.0      pass=0/4  avg_tok=768.0  loops=0  cap_hits=4  closed=0  19.87 tok/s
+  patch_L20-23_a1.0      e01  tok= 768  pass=False  loop=False  closed=False  rep=0.000  19.97 tok/s
+  patch_L20-23_a1.0      e04  tok= 768  pass=False  loop=False  closed=False  rep=0.000  19.75 tok/s
+  patch_L20-23_a1.0      e09  tok= 768  pass=False  loop=False  closed=False  rep=0.000  19.92 tok/s
+  patch_L20-23_a1.0      e12  tok= 768  pass=False  loop=False  closed=False  rep=0.015  20.06 tok/s
+== patch_L20-23_a1.0      pass=0/4  avg_tok=768.0  loops=0  cap_hits=4  closed=0  19.93 tok/s
+  patch_L20-23_a1.5      e01  tok= 768  pass=False  loop=False  closed=False  rep=0.000  20.1 tok/s
+  patch_L20-23_a1.5      e04  tok= 768  pass=False  loop=False  closed=False  rep=0.005  20.03 tok/s
+  patch_L20-23_a1.5      e09  tok= 768  pass=False  loop=False  closed=False  rep=0.000  20.32 tok/s
+  patch_L20-23_a1.5      e12  tok= 768  pass=False  loop=True   closed=False  rep=0.011  19.8 tok/s
+== patch_L20-23_a1.5      pass=0/4  avg_tok=768.0  loops=1  cap_hits=4  closed=0  20.06 tok/s
+  patch_L20-23_a2.0      e01  tok= 768  pass=False  loop=False  closed=False  rep=0.000  19.96 tok/s
+  patch_L20-23_a2.0      e04  tok= 768  pass=False  loop=False  closed=False  rep=0.000  20.19 tok/s
+  patch_L20-23_a2.0      e09  tok= 768  pass=False  loop=False  closed=False  rep=0.000  20.17 tok/s
+  patch_L20-23_a2.0      e12  tok= 768  pass=False  loop=False  closed=False  rep=0.000  20.12 tok/s
+== patch_L20-23_a2.0      pass=0/4  avg_tok=768.0  loops=0  cap_hits=4  closed=0  20.11 tok/s
+wrote results/screen_vot.json

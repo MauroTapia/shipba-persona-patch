@@ -1,0 +1,56 @@
+loaded in 4.7s
+  patch_L15-18_a1.5      e01  tok= 768  pass=False  loop=False  closed=False  rep=0.000  22.45 tok/s
+  patch_L15-18_a1.5      e02  tok= 768  pass=False  loop=False  closed=False  rep=0.000  21.86 tok/s
+  patch_L15-18_a1.5      e03  tok= 768  pass=False  loop=False  closed=False  rep=0.000  21.39 tok/s
+  patch_L15-18_a1.5      e04  tok= 768  pass=False  loop=False  closed=False  rep=0.023  21.64 tok/s
+  patch_L15-18_a1.5      e05  tok= 768  pass=False  loop=False  closed=False  rep=0.001  21.65 tok/s
+  patch_L15-18_a1.5      e06  tok= 768  pass=False  loop=False  closed=False  rep=0.000  21.81 tok/s
+  patch_L15-18_a1.5      e07  tok= 768  pass=False  loop=False  closed=False  rep=0.000  21.37 tok/s
+  patch_L15-18_a1.5      e08  tok= 768  pass=False  loop=False  closed=False  rep=0.001  21.71 tok/s
+  patch_L15-18_a1.5      e09  tok= 768  pass=False  loop=False  closed=False  rep=0.000  21.14 tok/s
+  patch_L15-18_a1.5      e10  tok= 768  pass=False  loop=False  closed=False  rep=0.000  20.41 tok/s
+  patch_L15-18_a1.5      e11  tok= 768  pass=False  loop=False  closed=False  rep=0.000  20.4 tok/s
+  patch_L15-18_a1.5      e12  tok= 768  pass=False  loop=False  closed=False  rep=0.000  20.07 tok/s
+== patch_L15-18_a1.5      pass=0/12  avg_tok=768.0  loops=0  cap_hits=12  closed=0  21.3 tok/s
+  random_L15-18_a1.5     e01  tok= 768  pass=False  loop=False  closed=False  rep=0.000  19.98 tok/s
+  random_L15-18_a1.5     e02  tok= 768  pass=False  loop=False  closed=False  rep=0.007  19.76 tok/s
+  random_L15-18_a1.5     e03  tok= 768  pass=False  loop=False  closed=False  rep=0.016  19.67 tok/s
+  random_L15-18_a1.5     e04  tok= 768  pass=False  loop=False  closed=False  rep=0.000  19.74 tok/s
+  random_L15-18_a1.5     e05  tok= 768  pass=False  loop=False  closed=False  rep=0.000  19.95 tok/s
+  random_L15-18_a1.5     e06  tok= 768  pass=False  loop=False  closed=False  rep=0.020  20.36 tok/s
+  random_L15-18_a1.5     e07  tok= 768  pass=False  loop=False  closed=False  rep=0.000  19.75 tok/s
+  random_L15-18_a1.5     e08  tok= 768  pass=False  loop=True   closed=False  rep=0.025  19.74 tok/s
+  random_L15-18_a1.5     e09  tok= 768  pass=False  loop=False  closed=False  rep=0.000  19.94 tok/s
+  random_L15-18_a1.5     e10  tok= 768  pass=False  loop=False  closed=False  rep=0.000  19.9 tok/s
+  random_L15-18_a1.5     e11  tok= 768  pass=False  loop=True   closed=False  rep=0.017  19.97 tok/s
+  random_L15-18_a1.5     e12  tok= 768  pass=False  loop=False  closed=False  rep=0.000  20.09 tok/s
+== random_L15-18_a1.5     pass=0/12  avg_tok=768.0  loops=2  cap_hits=12  closed=0  19.9 tok/s
+wrote results/full_vrep_L15-18_a1.5.json
+loaded in 4.5s
+  patch_L15-18_a2.0      e01  tok= 768  pass=False  loop=False  closed=False  rep=0.000  21.09 tok/s
+  patch_L15-18_a2.0      e02  tok= 768  pass=False  loop=False  closed=False  rep=0.000  21.35 tok/s
+  patch_L15-18_a2.0      e03  tok= 768  pass=False  loop=False  closed=False  rep=0.008  21.36 tok/s
+  patch_L15-18_a2.0      e04  tok= 768  pass=False  loop=False  closed=False  rep=0.000  21.61 tok/s
+  patch_L15-18_a2.0      e05  tok= 768  pass=False  loop=False  closed=False  rep=0.000  21.58 tok/s
+  patch_L15-18_a2.0      e06  tok= 768  pass=False  loop=False  closed=False  rep=0.004  21.49 tok/s
+  patch_L15-18_a2.0      e07  tok= 768  pass=False  loop=False  closed=False  rep=0.000  21.53 tok/s
+  patch_L15-18_a2.0      e08  tok= 768  pass=False  loop=True   closed=False  rep=0.025  21.54 tok/s
+  patch_L15-18_a2.0      e09  tok= 768  pass=False  loop=False  closed=False  rep=0.000  21.41 tok/s
+  patch_L15-18_a2.0      e10  tok= 768  pass=False  loop=False  closed=False  rep=0.003  21.15 tok/s
+  patch_L15-18_a2.0      e11  tok= 768  pass=False  loop=False  closed=False  rep=0.000  20.9 tok/s
+  patch_L15-18_a2.0      e12  tok= 768  pass=False  loop=False  closed=False  rep=0.000  20.25 tok/s
+== patch_L15-18_a2.0      pass=0/12  avg_tok=768.0  loops=1  cap_hits=12  closed=0  21.27 tok/s
+  random_L15-18_a2.0     e01  tok= 768  pass=False  loop=False  closed=False  rep=0.000  19.79 tok/s
+  random_L15-18_a2.0     e02  tok= 768  pass=False  loop=False  closed=False  rep=0.005  20.47 tok/s
+  random_L15-18_a2.0     e03  tok= 768  pass=False  loop=False  closed=False  rep=0.075  19.91 tok/s
+  random_L15-18_a2.0     e04  tok= 768  pass=False  loop=False  closed=False  rep=0.000  19.7 tok/s
+  random_L15-18_a2.0     e05  tok= 768  pass=False  loop=False  closed=False  rep=0.000  19.96 tok/s
+  random_L15-18_a2.0     e06  tok= 768  pass=False  loop=False  closed=False  rep=0.000  19.75 tok/s
+  random_L15-18_a2.0     e07  tok= 768  pass=False  loop=False  closed=False  rep=0.000  19.75 tok/s
+  random_L15-18_a2.0     e08  tok= 768  pass=False  loop=True   closed=False  rep=0.025  19.83 tok/s
+  random_L15-18_a2.0     e09  tok= 768  pass=False  loop=False  closed=False  rep=0.000  19.99 tok/s
+  random_L15-18_a2.0     e10  tok= 768  pass=False  loop=False  closed=False  rep=0.004  19.81 tok/s
+  random_L15-18_a2.0     e11  tok= 768  pass=False  loop=False  closed=False  rep=0.008  20.21 tok/s
+  random_L15-18_a2.0     e12  tok= 768  pass=False  loop=False  closed=False  rep=0.000  19.74 tok/s
+== random_L15-18_a2.0     pass=0/12  avg_tok=768.0  loops=1  cap_hits=12  closed=0  19.91 tok/s
+wrote results/full_vrep_L15-18_a2.0.json

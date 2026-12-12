@@ -1,0 +1,86 @@
+{
+ "e01": {
+  "base": 579,
+  "patch1.5": 494,
+  "random1.5": 585,
+  "patch2.0": null,
+  "random2.0": 582
+ },
+ "e02": {
+  "base": null,
+  "patch1.5": null,
+  "random1.5": null,
+  "patch2.0": null,
+  "random2.0": null
+ },
+ "e03": {
+  "base": null,
+  "patch1.5": null,
+  "random1.5": null,
+  "patch2.0": null,
+  "random2.0": null
+ },
+ "e04": {
+  "base": 151,
+  "patch1.5": 161,
+  "random1.5": 160,
+  "patch2.0": 159,
+  "random2.0": 161
+ },
+ "e05": {
+  "base": null,
+  "patch1.5": null,
+  "random1.5": null,
+  "patch2.0": null,
+  "random2.0": null
+ },
+ "e06": {
+  "base": null,
+  "patch1.5": null,
+  "random1.5": null,
+  "patch2.0": null,
+  "random2.0": null
+ },
+ "e07": {
+  "base": null,
+  "patch1.5": null,
+  "random1.5": null,
+  "patch2.0": null,
+  "random2.0": null
+ },
+ "e08": {
+  "base": null,
+  "patch1.5": null,
+  "random1.5": null,
+  "patch2.0": null,
+  "random2.0": null
+ },
+ "e09": {
+  "base": 505,
+  "patch1.5": 737,
+  "random1.5": 754,
+  "patch2.0": null,
+  "random2.0": null
+ },
+ "e10": {
+  "base": null,
+  "patch1.5": 751,
+  "random1.5": null,
+  "patch2.0": null,
+  "random2.0": null
+ },
+ "e11": {
+  "base": null,
+  "patch1.5": 634,
+  "random1.5": null,
+  "patch2.0": 713,
+  "random2.0": 755
+ },
+ "e12": {
+  "base": null,
+  "patch1.5": null,
+  "random1.5": null,
+  "patch2.0": null,
+  "random2.0": null
+ }
+}
