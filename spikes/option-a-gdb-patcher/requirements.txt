@@ -1,0 +1,8 @@
+torch>=2.2
+pytest>=8.0
+safetensors>=0.4
+
+# --mode hf only (Kaggle T4 or a Mac with enough RAM):
+# transformers>=4.51
+# Optional deterministic grader, same contract as --verifier library:
+# math-verify
