@@ -1,0 +1,1817 @@
+<!DOCTYPE html>
+<html lang="es-AR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Split-LoRA · Ship BA Hackathon 2026</title>
+<meta name="description" content="Split-LoRA: fine-tuning LoRA partido en la capa K entre máquinas heterogéneas (MLX ↔ PyTorch).">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" crossorigin="anonymous">
+<style>
+:root{
+  --cyan:#38bdf8; --violet:#818cf8; --emerald:#34d399; --coral:#fb7185; --amber:#fbbf24; --magenta:#e879f9; --pink:#f472b6;
+  --ink:#eef1ff; --muted:#a3acd0; --dim:#7a84ad;
+  --mono: "SF Mono", ui-monospace, Menlo, "JetBrains Mono", Consolas, monospace;
+  --sans: -apple-system, "SF Pro Display", Inter, system-ui, "Segoe UI", Roboto, sans-serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:#05070f;color:var(--ink);font-family:var(--sans);-webkit-font-smoothing:antialiased}
+#bg{position:fixed;inset:0;background:
+  radial-gradient(1200px 700px at 80% 10%, rgba(129,140,248,.16), transparent 60%),
+  radial-gradient(1000px 700px at 10% 90%, rgba(56,189,248,.12), transparent 60%),
+  linear-gradient(160deg,#05070f 0%,#080b1a 55%,#0b1024 100%);}
+#fallback{position:fixed;inset:-20%;display:none;filter:blur(60px);opacity:.75;
+  background:
+   radial-gradient(30% 30% at 25% 30%, rgba(56,189,248,.45), transparent 70%),
+   radial-gradient(28% 28% at 75% 35%, rgba(129,140,248,.45), transparent 70%),
+   radial-gradient(26% 26% at 60% 80%, rgba(52,211,153,.30), transparent 70%),
+   radial-gradient(20% 20% at 20% 80%, rgba(251,113,133,.25), transparent 70%);
+  animation:drift 22s ease-in-out infinite alternate}
+@keyframes drift{0%{transform:translate(0,0) rotate(0)}50%{transform:translate(4%,-3%) rotate(8deg)}100%{transform:translate(-4%,3%) rotate(-6deg)}}
+body.no3d #fallback{display:block}
+body.no3d #gl{display:none}
+body.no3d .lbl{display:none!important}
+#gl{position:fixed;inset:0;width:100%;height:100%;display:block}
+body.orbit #gl, body.orbit .slide{cursor:grab}
+body.orbit.dragging, body.orbit.dragging *{cursor:grabbing!important}
+
+#stage{position:absolute;left:0;top:0;width:1920px;height:1080px;transform-origin:0 0}
+#labels{position:absolute;inset:0;pointer-events:none;z-index:1}
+.slide{position:absolute;inset:0;padding:64px 96px 110px;z-index:2;
+  opacity:0;transform:scale(.965);filter:blur(10px);visibility:hidden;pointer-events:none;
+  transition:opacity .7s ease, transform .9s cubic-bezier(.2,.8,.2,1), filter .7s ease, visibility 0s linear .9s}
+.slide.active{opacity:1;transform:none;filter:none;visibility:visible;pointer-events:auto;
+  transition:opacity .7s ease .1s, transform .9s cubic-bezier(.2,.8,.2,1) .1s, filter .7s ease .1s, visibility 0s linear 0s}
+
+/* ---------- Liquid glass ---------- */
+.glass{position:relative;border-radius:28px;
+  background:linear-gradient(140deg,rgba(255,255,255,.10),rgba(255,255,255,.035) 45%,rgba(255,255,255,.06));
+  -webkit-backdrop-filter:blur(24px) saturate(180%);backdrop-filter:blur(24px) saturate(180%);
+  border:1px solid rgba(255,255,255,.14);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.22), inset 0 -1px 0 rgba(255,255,255,.04), 0 24px 60px rgba(0,0,0,.45), 0 2px 10px rgba(0,0,0,.30);
+  overflow:hidden;overflow:clip}
+.katex .katex-mathml{overflow:clip}
+.glass::before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;opacity:0;transition:opacity .35s;
+  background:radial-gradient(520px circle at var(--mx,50%) var(--my,0%), rgba(255,255,255,.14), transparent 45%)}
+.glass::after{content:"";position:absolute;top:0;bottom:0;left:-60%;width:40%;pointer-events:none;opacity:0;
+  background:linear-gradient(100deg,transparent,rgba(255,255,255,.10),transparent);transform:skewX(-18deg)}
+.glass:hover::before{opacity:1}
+.glass:hover::after{animation:sheen 1.1s ease forwards}
+@keyframes sheen{0%{left:-60%;opacity:1}100%{left:130%;opacity:0}}
+
+/* ---------- Type ---------- */
+.eyebrow{font:600 18px/1 var(--mono);letter-spacing:.22em;text-transform:uppercase;color:var(--cyan);opacity:.9;margin-bottom:14px}
+.title{margin:0;font-size:62px;line-height:1.06;font-weight:800;letter-spacing:-.02em;
+  background:linear-gradient(100deg,#fff 0%,#c7d2fe 45%,#7dd3fc 100%);-webkit-background-clip:text;background-clip:text;color:transparent}
+.sub{margin:12px 0 0;font-size:25px;line-height:1.4;color:var(--muted);font-weight:450}
+.mono{font-family:var(--mono)}
+b,strong{color:#fff;font-weight:700}
+code{font-family:var(--mono);font-size:.9em;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.1);padding:.05em .35em;border-radius:8px;color:#dbeafe}
+.c-cyan{color:var(--cyan)}.c-violet{color:var(--violet)}.c-em{color:var(--emerald)}.c-coral{color:var(--coral)}.c-amber{color:var(--amber)}.c-mag{color:var(--magenta)}.c-muted{color:var(--muted)}
+.pill{display:inline-flex;align-items:center;gap:8px;padding:8px 16px;border-radius:999px;font:600 18px/1.1 var(--sans);
+  background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.14);box-shadow:inset 0 1px 0 rgba(255,255,255,.18);color:#dfe5ff;white-space:nowrap}
+.pill.c{border-color:rgba(56,189,248,.45);color:#bae6fd}.pill.v{border-color:rgba(129,140,248,.5);color:#c7d2fe}.pill.e{border-color:rgba(52,211,153,.45);color:#a7f3d0}
+.badge{display:inline-block;font:700 13px/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;padding:6px 9px;border-radius:8px;vertical-align:middle;white-space:nowrap}
+.badge.med{background:rgba(52,211,153,.16);color:#6ee7b7;border:1px solid rgba(52,211,153,.4)}
+.badge.est{background:rgba(251,191,36,.12);color:#fcd34d;border:1px solid rgba(251,191,36,.38)}
+.badge.calc{background:rgba(129,140,248,.15);color:#c7d2fe;border:1px solid rgba(129,140,248,.42)}
+.badge.oom{background:rgba(251,113,133,.16);color:#fda4af;border:1px solid rgba(251,113,133,.5)}
+.badge.fit{background:rgba(52,211,153,.16);color:#6ee7b7;border:1px solid rgba(52,211,153,.45)}
+
+/* ---------- 3D labels ---------- */
+.lbl{position:absolute;left:0;top:0;opacity:0;transition:opacity .45s;white-space:nowrap;pointer-events:none;
+  font:600 19px/1.2 var(--sans);color:#e6ecff;padding:7px 13px;border-radius:12px;
+  background:rgba(10,14,32,.55);border:1px solid rgba(255,255,255,.16);box-shadow:inset 0 1px 0 rgba(255,255,255,.18),0 8px 24px rgba(0,0,0,.35);
+  -webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
+.lbl.on{opacity:1}
+.lbl .m{font-family:var(--mono)}
+.lbl.cy{border-color:rgba(56,189,248,.55);color:#bae6fd}
+.lbl.vi{border-color:rgba(129,140,248,.6);color:#c7d2fe}
+.lbl.co{border-color:rgba(251,113,133,.7);color:#fecdd3;background:rgba(60,10,22,.55)}
+.lbl.em{border-color:rgba(52,211,153,.6);color:#a7f3d0}
+.lbl.am{border-color:rgba(251,191,36,.6);color:#fde68a}
+.lbl.big{font-size:24px;padding:10px 16px}
+.lbl.ghost{background:transparent;border-color:transparent;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none;color:var(--muted);font-weight:500}
+
+/* ---------- Slide 1 ---------- */
+.hero{position:absolute;left:96px;top:150px;width:900px}
+.mega{margin:22px 0 6px;font-size:150px;line-height:.95;font-weight:900;letter-spacing:-.045em;
+  background:linear-gradient(95deg,#7dd3fc 0%,#a5b4fc 45%,#f0abfc 75%,#6ee7b7 100%);background-size:200% 100%;
+  -webkit-background-clip:text;background-clip:text;color:transparent;animation:hue 8s ease-in-out infinite alternate;
+  filter:drop-shadow(0 10px 40px rgba(129,140,248,.35))}
+@keyframes hue{to{background-position:100% 0}}
+.hero h2{margin:0 0 22px;font-size:50px;line-height:1.12;font-weight:750;letter-spacing:-.02em;color:#fff}
+.hero h2 em{font-style:normal;color:var(--coral)}
+.hero .lead code{white-space:nowrap}
+.hero .lead{font-size:25px;line-height:1.5;color:#c9d1f3;margin:0 0 26px;max-width:860px}
+.hero .row{display:flex;flex-wrap:wrap;gap:12px;margin-bottom:28px}
+.presenters{display:inline-flex;align-items:center;gap:18px;padding:16px 26px;font-size:22px;border-radius:20px}
+.presenters .dot{width:10px;height:10px;border-radius:50%;background:var(--emerald);box-shadow:0 0 14px var(--emerald)}
+
+/* ---------- Slide 2 ---------- */
+.col-left{position:absolute;left:96px;top:64px;width:840px}
+.statcard{padding:26px 30px;margin-top:22px}
+.statcard .k{font:600 17px/1 var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
+.statcard .v{margin-top:12px;font:800 54px/1.05 var(--mono);letter-spacing:-.02em}
+.statcard .v small{font-size:28px;color:var(--muted);font-weight:600}
+.statcard .d{margin-top:10px;font-size:20px;color:var(--muted);line-height:1.4}
+.statcard.oom{border-color:rgba(251,113,133,.45);box-shadow:inset 0 1px 0 rgba(255,255,255,.22),0 0 0 1px rgba(251,113,133,.15),0 24px 70px rgba(251,113,133,.16)}
+.statcard.oom .v{color:#fda4af;animation:pulseRed 1.6s ease-in-out infinite}
+@keyframes pulseRed{50%{text-shadow:0 0 28px rgba(251,113,133,.8)}}
+.statcard.ok{border-color:rgba(52,211,153,.4)}
+.statcard.ok .v{color:#6ee7b7}
+.note{margin-top:20px;font-size:18px;color:var(--dim);line-height:1.45}
+
+/* ---------- Slide 3 ---------- */
+.pipe-head{position:absolute;left:96px;top:56px;width:1240px}
+.pipe-head .title{font-size:52px}
+.pipe-head .sub{font-size:21px;margin-top:8px}
+.pipe-right{position:absolute;right:96px;top:56px;bottom:110px;width:440px;display:flex;flex-direction:column;gap:18px}
+.ctrl{padding:22px 22px 20px}
+.btn{all:unset;box-sizing:border-box;display:flex;align-items:center;gap:12px;width:100%;cursor:pointer;
+  padding:13px 18px;margin-bottom:10px;border-radius:16px;font:650 20px/1.1 var(--sans);color:#fff;
+  background:linear-gradient(180deg,rgba(255,255,255,.12),rgba(255,255,255,.04));border:1px solid rgba(255,255,255,.18);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.25),0 6px 20px rgba(0,0,0,.3);transition:transform .15s, box-shadow .2s, background .2s}
+.btn:hover{transform:translateY(-1px);background:linear-gradient(180deg,rgba(255,255,255,.18),rgba(255,255,255,.06))}
+.btn:active{transform:translateY(1px)}
+.btn:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+.btn .mono{font-size:16px;color:var(--muted);margin-left:auto}
+.btn.f{border-color:rgba(56,189,248,.55)} .btn.f.busy{box-shadow:0 0 0 1px var(--cyan),0 0 28px rgba(56,189,248,.45)}
+.btn.b{border-color:rgba(251,191,36,.5)} .btn.b.busy{box-shadow:0 0 0 1px var(--amber),0 0 28px rgba(251,191,36,.45)}
+.btn.l{border-color:rgba(52,211,153,.5)} .btn.l.busy{box-shadow:0 0 0 1px var(--emerald),0 0 28px rgba(52,211,153,.45)}
+.kline{display:flex;align-items:baseline;justify-content:space-between;margin:8px 2px 6px;font-size:18px;color:var(--muted)}
+.kline .kv{font:800 30px/1 var(--mono);color:#fff}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:30px;background:transparent;cursor:pointer;margin:0}
+input[type=range]::-webkit-slider-runnable-track{height:8px;border-radius:8px;background:linear-gradient(90deg,var(--cyan) 0 var(--pct,50%),var(--violet) var(--pct,50%) 100%);box-shadow:inset 0 1px 2px rgba(0,0,0,.5)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:26px;height:26px;margin-top:-9px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff,#c7d2fe 60%,#818cf8);border:1px solid rgba(255,255,255,.7);box-shadow:0 0 18px rgba(129,140,248,.9)}
+input[type=range]::-moz-range-track{height:8px;border-radius:8px;background:linear-gradient(90deg,var(--cyan) 0 var(--pct,50%),var(--violet) var(--pct,50%) 100%)}
+input[type=range]::-moz-range-thumb{width:24px;height:24px;border-radius:50%;background:#e0e7ff;border:1px solid #fff;box-shadow:0 0 18px rgba(129,140,248,.9)}
+.kinfo{font-size:15.5px;color:var(--dim);line-height:1.4;margin-top:6px}
+.log{flex:1;min-height:0;padding:18px 20px;display:flex;flex-direction:column}
+.log h4{margin:0 0 10px;font:700 15px/1 var(--mono);letter-spacing:.18em;text-transform:uppercase;color:var(--muted);display:flex;justify-content:space-between}
+.log h4 i{font-style:normal;width:9px;height:9px;border-radius:50%;background:var(--emerald);box-shadow:0 0 10px var(--emerald);align-self:center}
+.logbody{flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;gap:7px}
+.ll{font:500 15.5px/1.38 var(--mono);color:#d5dcfa;padding:6px 10px;border-radius:10px;background:rgba(255,255,255,.04);border-left:3px solid rgba(255,255,255,.2);animation:llin .35s ease}
+.ll.fwd{border-left-color:var(--cyan)} .ll.bwd{border-left-color:var(--amber)} .ll.wire{border-left-color:var(--magenta)} .ll.upd,.ll.ok{border-left-color:var(--emerald)} .ll.loss{border-left-color:var(--pink)} .ll.info{border-left-color:var(--violet);color:var(--muted)}
+@keyframes llin{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+.hud{position:absolute;left:96px;bottom:110px;width:1240px;padding:16px 22px 14px}
+.cells{display:flex;gap:4px;align-items:stretch;height:30px}
+.cell{flex:1;border-radius:6px;background:rgba(56,189,248,.28);border:1px solid rgba(56,189,248,.55);font:700 11px/28px var(--mono);text-align:center;color:rgba(255,255,255,.75);position:relative}
+.cell.s1{background:rgba(129,140,248,.28);border-color:rgba(129,140,248,.6)}
+.cell.emb{background:rgba(52,211,153,.3);border-color:rgba(52,211,153,.65)}
+.cell.head{background:rgba(244,114,182,.3);border-color:rgba(244,114,182,.65)}
+.cell.cut{margin-left:18px}
+.cell.cut::before{content:"K";position:absolute;left:-15px;top:-2px;font:800 13px/34px var(--mono);color:#fff;width:12px;text-align:center}
+.cell.hot{animation:hot .7s ease-out}
+@keyframes hot{0%{background:var(--hot);box-shadow:0 0 22px var(--hot),0 0 4px #fff inset;transform:scaleY(1.25)}100%{}}
+.hudrow{display:grid;grid-template-columns:1fr 300px 1fr;gap:18px;align-items:center;margin-top:12px}
+.cap{font-size:16.5px;line-height:1.35;color:var(--muted)}
+.cap b{font-size:17px}
+.cap.r{text-align:right}
+.track{position:relative;height:28px}
+.track::before{content:"";position:absolute;left:0;right:0;top:13px;height:2px;background:linear-gradient(90deg,var(--cyan),var(--violet));opacity:.6;border-radius:2px}
+.pk{position:absolute;top:5px;left:0;width:30px;height:18px;margin-left:-15px;border-radius:6px;opacity:0;transition:opacity .2s;background:var(--cyan);box-shadow:0 0 18px var(--cyan),0 0 40px var(--cyan)}
+.pk.on{opacity:1}
+.pk.g{background:var(--amber);box-shadow:0 0 18px var(--amber),0 0 40px var(--magenta)}
+
+/* ---------- Slide 4 ---------- */
+.mathlist{position:absolute;left:96px;right:96px;top:238px;display:flex;flex-direction:column;gap:20px}
+.mcard{display:grid;grid-template-columns:500px 1fr;gap:28px;align-items:center;padding:24px 34px;min-height:196px}
+.mnum{font:800 15px/1 var(--mono);letter-spacing:.2em;color:var(--cyan);text-transform:uppercase}
+.mcard h3{margin:10px 0 8px;font-size:30px;line-height:1.15;font-weight:780;color:#fff}
+.mcard p{margin:0;font-size:18.5px;line-height:1.45;color:var(--muted)}
+.eqs{display:flex;flex-direction:column;gap:10px;align-items:flex-start;padding-left:28px;border-left:1px solid rgba(255,255,255,.12)}
+.eqrow{display:flex;gap:44px;align-items:center;flex-wrap:nowrap}
+.tex{font-size:32px;color:#f2f5ff;min-height:40px}
+.tex .katex{font-size:1em}
+.tex .katex-display{margin:0}
+.tex.raw{font:500 22px/1.4 var(--mono);color:#c7d2fe;white-space:pre-wrap}
+.codeline{font:500 17px/1.4 var(--mono);color:var(--amber);background:rgba(251,191,36,.07);border:1px solid rgba(251,191,36,.25);padding:6px 12px;border-radius:10px}
+.codeline.e{color:#6ee7b7;background:rgba(52,211,153,.07);border-color:rgba(52,211,153,.25)}
+
+/* ---------- Slide 5 ---------- */
+.two{position:absolute;left:96px;right:96px;top:236px;display:grid;grid-template-columns:780px 1fr;gap:28px;align-items:start}
+.panel{padding:26px 30px;display:flex;flex-direction:column}
+.panel h3{margin:0 0 16px;font-size:24px;font-weight:750;color:#fff;display:flex;align-items:center;gap:12px}
+.pkt{display:flex;height:58px;border-radius:14px;overflow:hidden;border:1px solid rgba(255,255,255,.2)}
+.pkt .h{width:16px;background:linear-gradient(180deg,#f9a8d4,#e879f9);box-shadow:0 0 16px var(--magenta)}
+.pkt .p{flex:1;background:repeating-linear-gradient(90deg,rgba(56,189,248,.55) 0 6px,rgba(56,189,248,.32) 6px 12px);display:flex;align-items:center;justify-content:center;font:700 20px var(--mono);color:#e0f2fe;text-shadow:0 1px 8px rgba(0,0,0,.6)}
+.pktlegend{display:flex;justify-content:space-between;margin:10px 2px 0;font:500 16px/1.3 var(--mono);color:var(--muted)}
+.formula{margin-top:20px;padding:16px 20px;border-radius:18px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.1)}
+.formula .tex{font-size:30px}
+.bul{margin:16px 0 0;padding:0;list-style:none;display:flex;flex-direction:column;gap:10px}
+.bul li{font-size:19px;line-height:1.42;color:#cdd5f6;padding-left:26px;position:relative}
+.bul li::before{content:"";position:absolute;left:4px;top:.55em;width:9px;height:9px;border-radius:3px;background:var(--cyan);box-shadow:0 0 10px var(--cyan);transform:rotate(45deg)}
+.links{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.lk{all:unset;box-sizing:border-box;cursor:pointer;padding:13px 16px;border-radius:16px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.14);box-shadow:inset 0 1px 0 rgba(255,255,255,.14);transition:all .2s}
+.lk:hover{background:rgba(255,255,255,.09)}
+.lk.sel{background:linear-gradient(180deg,rgba(56,189,248,.22),rgba(129,140,248,.12));border-color:rgba(125,211,252,.7);box-shadow:inset 0 1px 0 rgba(255,255,255,.3),0 0 28px rgba(56,189,248,.28)}
+.lk .n{font-size:17px;color:#dfe6ff;font-weight:600;display:flex;justify-content:space-between;gap:8px;align-items:center}
+.lk .t{margin-top:6px;font:800 26px/1 var(--mono);color:#fff}
+.wtrack{position:relative;margin:22px 0 4px;height:64px;display:flex;align-items:center;justify-content:space-between}
+.wnode{z-index:1;padding:10px 14px;border-radius:14px;font:650 16px/1.2 var(--sans);background:rgba(8,12,28,.7);border:1px solid rgba(56,189,248,.55);box-shadow:0 0 20px rgba(56,189,248,.25)}
+.wnode.r{border-color:rgba(129,140,248,.6);box-shadow:0 0 20px rgba(129,140,248,.25)}
+.wline{position:absolute;left:150px;right:150px;top:31px;height:2px;background:linear-gradient(90deg,var(--cyan),var(--violet));opacity:.55}
+.wpk{position:absolute;top:22px;width:44px;height:20px;margin-left:-22px;border-radius:7px;background:var(--cyan);box-shadow:0 0 16px var(--cyan),-24px 0 26px rgba(56,189,248,.45)}
+.wpk.back{background:var(--amber);box-shadow:0 0 16px var(--amber),24px 0 26px rgba(251,191,36,.45)}
+.wcap{display:flex;justify-content:space-between;font-size:15.5px;color:var(--dim);margin-bottom:10px}
+.bars{display:flex;flex-direction:column;gap:11px;margin-top:6px}
+.br{display:grid;grid-template-columns:205px 1fr 150px;gap:12px;align-items:center;font-size:16px;color:#cdd5f6}
+.br .tr{position:relative;height:16px;border-radius:8px;background:rgba(255,255,255,.06)}
+.br .fl{position:absolute;top:0;bottom:0;left:0;border-radius:8px;min-width:4px;background:linear-gradient(90deg,var(--cyan),var(--violet))}
+.br .rg{position:absolute;top:0;bottom:0;border-radius:8px;background:repeating-linear-gradient(45deg,rgba(251,191,36,.95) 0 5px,rgba(251,191,36,.55) 5px 10px)}
+.br .vv{font:700 16px var(--mono);color:#fff;text-align:right}
+.br.on{color:#fff}
+.br.on .tr{box-shadow:0 0 0 1px rgba(125,211,252,.6)}
+
+/* ---------- Slide 6 ---------- */
+.tbl{position:absolute;left:96px;right:96px;top:232px;padding:8px 26px 14px}
+.trow{display:grid;grid-template-columns:330px 560px 1fr;gap:26px;align-items:center;padding:14px 0;border-bottom:1px solid rgba(255,255,255,.08)}
+.trow:last-child{border-bottom:none}
+.trow.hd{font:700 14px/1 var(--mono);letter-spacing:.16em;text-transform:uppercase;color:var(--dim);padding:14px 0 10px}
+.mname{font-size:23px;font-weight:750;color:#fff;line-height:1.15}
+.mname span{display:block;margin-top:6px;font-size:15px;font-weight:500;color:var(--muted)}
+.bx{position:relative}
+.bline{position:relative;height:18px;border-radius:9px;background:rgba(255,255,255,.05);margin:4px 0}
+.bfill{position:absolute;left:0;top:0;bottom:0;border-radius:9px;width:0;transition:width 1.2s cubic-bezier(.2,.8,.2,1)}
+.bfill.r{background:linear-gradient(90deg,rgba(251,113,133,.6),#fb7185);box-shadow:0 0 18px rgba(251,113,133,.45)}
+.bfill.g{background:linear-gradient(90deg,rgba(52,211,153,.55),#34d399);box-shadow:0 0 14px rgba(52,211,153,.35)}
+.bfill.c{background:linear-gradient(90deg,rgba(56,189,248,.55),#38bdf8);box-shadow:0 0 14px rgba(56,189,248,.35)}
+.bfill.v{background:linear-gradient(90deg,rgba(129,140,248,.55),#818cf8);box-shadow:0 0 14px rgba(129,140,248,.35)}
+.bfill.rng{background-image:linear-gradient(90deg,rgba(52,211,153,.55),#34d399),repeating-linear-gradient(45deg,#34d399 0 5px,rgba(52,211,153,.35) 5px 10px);background-size:var(--solid,80%) 100%,100% 100%;background-repeat:no-repeat}
+.tick{position:absolute;top:-6px;bottom:-6px;width:0;border-left:2px dashed rgba(255,255,255,.55)}
+.tick span{position:absolute;top:-19px;left:-30px;width:60px;text-align:center;font:600 12px var(--mono);color:#e5e7ff;white-space:nowrap}
+.bval{font:700 17px/1.25 var(--mono);color:#fff;display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:4px}
+.bval .s{font:500 14.5px var(--sans);color:var(--muted)}
+.foot{position:absolute;left:96px;right:96px;bottom:112px;display:flex;gap:14px;align-items:center;font-size:16.5px;color:var(--muted);flex-wrap:wrap}
+
+/* ---------- Slide 7 ---------- */
+.grid3{position:absolute;left:96px;right:96px;top:232px;bottom:110px;display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:1fr 1fr;gap:22px}
+.pcard{padding:24px 26px;display:flex;flex-direction:column}
+.pcard .top{display:flex;justify-content:space-between;align-items:center;font:700 14px/1 var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--dim)}
+.pcard .big{margin:14px 0 8px;font:800 58px/1 var(--mono);letter-spacing:-.03em;background:linear-gradient(90deg,#fff,#a7f3d0);-webkit-background-clip:text;background-clip:text;color:transparent}
+.pcard .big.c{background:linear-gradient(90deg,#fff,#bae6fd);-webkit-background-clip:text;background-clip:text}
+.pcard .big.a{background:linear-gradient(90deg,#fff,#fde68a);-webkit-background-clip:text;background-clip:text}
+.pcard p{margin:0;font-size:18.5px;line-height:1.45;color:#c9d1f3}
+.pcard p + p{margin-top:8px}
+.pcard .mono{color:#fff}
+.db{margin-top:14px;display:flex;flex-direction:column;gap:18px}
+.dbrow .lab{font-size:15px;color:var(--muted);margin-bottom:6px;display:flex;justify-content:space-between}
+.dbaxis{position:relative;height:30px;margin-top:22px}
+.dbaxis::before{content:"";position:absolute;left:0;right:0;top:14px;height:2px;background:rgba(255,255,255,.12)}
+.dbseg{position:absolute;top:13px;height:4px;border-radius:4px;background:linear-gradient(90deg,var(--emerald),rgba(148,163,184,.5));transition:left 1.4s cubic-bezier(.2,.8,.2,1),width 1.4s cubic-bezier(.2,.8,.2,1)}
+.dbdot{position:absolute;top:7px;width:16px;height:16px;margin-left:-8px;border-radius:50%;transition:left 1.4s cubic-bezier(.2,.8,.2,1)}
+.dbdot.s{background:#94a3b8;box-shadow:0 0 10px rgba(148,163,184,.6)}
+.dbdot.e{background:var(--emerald);box-shadow:0 0 16px var(--emerald)}
+.dbdot span{position:absolute;top:-22px;left:50%;transform:translateX(-50%);font:700 15px var(--mono);color:#fff;white-space:nowrap}
+
+/* ---------- Slide 8 · 27B en vivo ---------- */
+.lv-head .title{font-size:56px}
+.lv-head .sub{font-size:22px;margin-top:8px}
+.lv{position:absolute;left:96px;right:96px;top:222px;bottom:104px;display:grid;grid-template-columns:1fr 640px;gap:20px}
+.lv-col{display:flex;flex-direction:column;gap:14px;min-height:0}
+.lv-card{padding:18px 24px}
+.lv-top{display:flex;justify-content:space-between;align-items:center;gap:12px;font:700 14px/1 var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--dim)}
+.lv-top .r{display:flex;gap:8px;align-items:center}
+.lv-chart{flex:1;min-height:0;display:flex;flex-direction:column}
+.lv-chips{display:flex;gap:12px;margin-top:12px;flex-wrap:nowrap}
+.lv-chip{flex:1;padding:10px 14px;border-radius:14px;background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.12);box-shadow:inset 0 1px 0 rgba(255,255,255,.12)}
+.lv-chip .k{font:600 12.5px/1 var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
+.lv-chip .v{margin-top:7px;font:800 25px/1 var(--mono);color:#fff;white-space:nowrap}
+.lv-chip .v small{font-size:15px;font-weight:700}
+.lv-chip .d{margin-top:5px;font-size:14px;color:var(--dim);line-height:1.3}
+.lv-chip.em{border-color:rgba(52,211,153,.4)}
+.lv-chip.co{border-color:rgba(251,113,133,.42)}
+.lv-svgw{position:relative;flex:1;min-height:0;margin-top:8px}
+.lv-svgw svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.lv-svgw .gl{stroke:rgba(255,255,255,.08);stroke-width:1}
+.lv-svgw .ax{font:500 13px var(--mono);fill:#8a93bb}
+.lv-svgw .axt{font:600 13px var(--mono);fill:#a3acd0;letter-spacing:.08em}
+.lv-svgw .pb{stroke:rgba(255,255,255,.4);stroke-width:1.5;stroke-dasharray:5 6}
+.lv-svgw .pbl{font:700 13px var(--mono);fill:#c7d2fe;letter-spacing:.06em}
+.lv-svgw .mean{stroke-width:2;stroke-dasharray:10 6;opacity:0;transition:opacity .6s ease}
+.lv-svgw .meanl{font:700 14px var(--mono);paint-order:stroke;stroke:#0b1024;stroke-width:5px;stroke-linejoin:round;opacity:0;transition:opacity .6s ease}
+.lv-svgw.on .mean,.lv-svgw.on .meanl{opacity:1}
+.lv-svgw .area{opacity:0;transition:opacity 1.2s ease .6s}
+.lv-svgw.on .area{opacity:1}
+.lv-svgw .ln{fill:none;stroke:url(#lvGrad);stroke-width:3;stroke-linejoin:round;stroke-linecap:round;filter:drop-shadow(0 0 8px rgba(56,189,248,.65))}
+.lv-svgw .pt{fill:#0b1024;stroke:#e0f2fe;stroke-width:2.5;opacity:0;transform-box:fill-box;transform-origin:center;transform:scale(.2);transition:opacity .3s ease, transform .4s cubic-bezier(.3,1.6,.5,1)}
+.lv-svgw.on .pt{opacity:1;transform:none}
+.lv-svgw .hit{fill:transparent;cursor:crosshair}
+.lv-svgw .hit:hover + .pt, .lv-svgw .pt.hov{fill:#38bdf8;stroke:#fff}
+.lv-tip{position:absolute;pointer-events:none;opacity:0;transition:opacity .15s;padding:7px 11px;border-radius:10px;font:600 14px/1.3 var(--mono);color:#fff;white-space:nowrap;
+  background:rgba(10,14,32,.82);border:1px solid rgba(125,211,252,.5);box-shadow:0 8px 24px rgba(0,0,0,.4);transform:translate(-50%,-125%)}
+.lv-tip.on{opacity:1}
+.lv-foot{margin-top:8px;font-size:14.5px;color:var(--dim);line-height:1.35}
+.lv-foot b{color:#cdd5f6;font-family:var(--mono)}
+/* time breakdown */
+.lv-time .tl{position:relative;display:flex;gap:2px;height:34px;margin-top:14px;border-radius:10px;background:rgba(255,255,255,.04)}
+.lv-time .sg:first-child{border-radius:10px 0 0 10px}.lv-time .sg:nth-child(4){border-radius:0 10px 10px 0}
+.lv-time .sg{height:100%;width:0;transition:width .9s cubic-bezier(.2,.8,.2,1);min-width:0}
+.lv-time.on .sg{width:var(--w)}
+.lv-time .sg.f{background:linear-gradient(180deg,#7dd3fc,#38bdf8)}
+.lv-time .sg.n{background:linear-gradient(180deg,#f0abfc,#e879f9)}
+.lv-time .sg.s{background:linear-gradient(180deg,#c7d2fe,#818cf8)}
+.lv-time .sg.b{background:linear-gradient(180deg,#fde68a,#fbbf24)}
+.lv-time .scan{position:absolute;top:-4px;bottom:-4px;left:0;width:3px;border-radius:2px;background:#fff;box-shadow:0 0 14px #fff,0 0 30px rgba(56,189,248,.9);opacity:0}
+.lv-time.on .scan{animation:lvscan 6.28s linear 1.6s infinite}
+@keyframes lvscan{0%{left:0;opacity:1}97%{left:calc(100% - 3px);opacity:1}100%{left:calc(100% - 3px);opacity:0}}
+.lv-leg{display:grid;grid-template-columns:repeat(4,auto);justify-content:space-between;gap:8px 18px;margin-top:12px}
+.lv-leg .it{display:flex;align-items:center;gap:9px;font-size:15.5px;color:#cdd5f6;white-space:nowrap}
+.lv-leg .it i{width:12px;height:12px;border-radius:4px;flex:none}
+.lv-leg .it b{font-family:var(--mono)}
+.lv-note{margin-top:10px;font-size:14.5px;color:var(--dim);line-height:1.35}
+.lv-note b{color:#cdd5f6;font-family:var(--mono);white-space:nowrap}
+/* nodes */
+.lv-node{padding:13px 22px 14px}
+.lv-node .nm{display:flex;align-items:center;gap:12px;margin-top:8px;font-size:23px;font-weight:780;color:#fff}
+.lv-node .nm .dot{width:11px;height:11px;border-radius:50%;flex:none;animation:lvpulse 1.8s ease-in-out infinite}
+.lv-node.mac{border-color:rgba(56,189,248,.42)} .lv-node.mac .dot{background:var(--cyan);box-shadow:0 0 14px var(--cyan)}
+.lv-node.t4{border-color:rgba(129,140,248,.48)} .lv-node.t4 .dot{background:var(--violet);box-shadow:0 0 14px var(--violet);animation-delay:.9s}
+@keyframes lvpulse{50%{opacity:.35;transform:scale(.7)}}
+.lv-node .ly{margin-top:4px;font:500 15px/1.3 var(--mono);color:var(--muted)}
+.lv-kv{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:8px}
+.lv-kv .c{padding:7px 10px;border-radius:12px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.09)}
+.lv-kv .k{font:600 11.5px/1 var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--dim)}
+.lv-kv .v{margin-top:6px;font:800 21px/1 var(--mono);color:#fff;white-space:nowrap}
+.lv-kv .v small{font-size:13px;color:var(--muted);font-weight:600}
+.lv-mem{margin-top:8px;display:flex;flex-direction:column;gap:5px}
+.lv-mem .r{display:grid;grid-template-columns:62px 1fr 150px;gap:10px;align-items:center;font:600 13px var(--mono);color:var(--muted)}
+.lv-mem .t{position:relative;height:10px;border-radius:5px;background:rgba(255,255,255,.06)}
+.lv-mem .t i{position:absolute;left:0;top:0;bottom:0;border-radius:5px;width:0;transition:width 1.1s cubic-bezier(.2,.8,.2,1)}
+.lv-mem .t i.pk{background:repeating-linear-gradient(45deg,rgba(255,255,255,.38) 0 4px,rgba(255,255,255,.12) 4px 8px)}
+.lv-node.mac .lv-mem .t i.w{background:linear-gradient(90deg,rgba(56,189,248,.5),#38bdf8)}
+.lv-node.t4 .lv-mem .t i.w{background:linear-gradient(90deg,rgba(129,140,248,.5),#818cf8)}
+.lv-mem .vv{color:#fff;text-align:right;white-space:nowrap}
+.lv-mem .lg{font:500 12.5px var(--sans);color:var(--dim)}
+/* wire */
+.lv-wire{padding:11px 22px}
+.lv-wt{position:relative;height:34px;margin-top:0}
+.lv-wt::before{content:"";position:absolute;left:0;right:0;top:16px;height:2px;background:linear-gradient(90deg,var(--cyan),var(--violet));opacity:.55;border-radius:2px}
+.lv-wt .pu,.lv-wt .pd{position:absolute;width:38px;height:14px;margin-left:-19px;border-radius:6px;opacity:0}
+.lv-wt .pu{top:4px;background:var(--cyan);box-shadow:0 0 14px var(--cyan),-18px 0 22px rgba(56,189,248,.45)}
+.lv-wt .pd{top:18px;background:var(--amber);box-shadow:0 0 14px var(--amber),18px 0 22px rgba(251,191,36,.45)}
+.lv-wire.on .pu{animation:lvup 2.4s ease-in-out infinite}
+.lv-wire.on .pd{animation:lvdn 2.4s ease-in-out 1.2s infinite}
+@keyframes lvup{0%{left:4%;opacity:0}10%{opacity:1}45%{left:96%;opacity:1}50%,100%{left:96%;opacity:0}}
+@keyframes lvdn{0%{left:96%;opacity:0}10%{opacity:1}45%{left:4%;opacity:1}50%,100%{left:4%;opacity:0}}
+.lv-wl{display:flex;justify-content:space-between;gap:10px;font-size:15px;color:#cdd5f6;white-space:nowrap}
+.lv-wl b{font-family:var(--mono)}
+.lv-wl .u b{color:#7dd3fc} .lv-wl .d b{color:#fcd34d}
+.lv-ws{margin-top:4px;font-size:13.5px;color:var(--dim);white-space:nowrap}
+/* boundary */
+.lv-bd{padding:12px 22px}
+.lv-bdr{display:flex;align-items:center;gap:14px;margin-top:6px}
+.lv-bdr .n{font:800 30px/1 var(--mono);white-space:nowrap}
+.lv-bdr .n small{display:block;margin-top:5px;font:600 12.5px/1.2 var(--sans);color:var(--muted);letter-spacing:0}
+.lv-bdr .arr{font-size:26px;color:var(--muted)}
+.lv-bdr .tx{flex:1;font-size:14.5px;line-height:1.38;color:#c9d1f3}
+.lv-bdr .tx code{font-size:.88em}
+
+/* ---------- Slide 9 ---------- */
+.alt{position:absolute;left:96px;right:96px;top:232px;padding:6px 28px 8px}
+.arow{display:grid;grid-template-columns:290px 420px 1fr;gap:28px;align-items:center;padding:16px 0;border-bottom:1px solid rgba(255,255,255,.08)}
+.arow:last-child{border-bottom:none}
+.arow.hd{font:700 14px/1 var(--mono);letter-spacing:.16em;text-transform:uppercase;color:var(--dim);padding:14px 0 8px}
+.arow .nm{font-size:24px;font-weight:780;color:#fff}
+.arow .nm span{display:block;font-size:15px;color:var(--muted);font-weight:500;margin-top:5px}
+.arow .tx{font-size:18px;line-height:1.45;color:#cdd5f6}
+.arow.us{margin:6px -16px 0;padding:16px;border-radius:18px;background:linear-gradient(90deg,rgba(56,189,248,.12),rgba(129,140,248,.1));border:1px solid rgba(125,211,252,.35)}
+.mini{display:flex;flex-direction:column;gap:6px;margin-top:10px;max-width:520px}
+.mini .r{display:grid;grid-template-columns:110px 1fr 74px;gap:10px;align-items:center;font-size:14.5px;color:var(--muted)}
+.mini .t{height:12px;border-radius:6px;background:rgba(255,255,255,.06);position:relative}
+.mini .t i{position:absolute;left:0;top:0;bottom:0;border-radius:6px}
+.mini .v{font:700 15px var(--mono);color:#fff;text-align:right}
+.trade{position:absolute;left:96px;right:96px;bottom:112px;padding:16px 24px;display:flex;gap:18px;align-items:center;font-size:17.5px;color:#cdd5f6;border-radius:20px}
+.trade b{color:var(--amber)}
+
+/* ---------- Slide 10 ---------- */
+.demo{position:absolute;left:96px;top:232px;width:1010px;padding:24px 26px;display:flex;flex-direction:column;gap:16px}
+.term{border-radius:16px;background:rgba(3,6,16,.72);border:1px solid rgba(255,255,255,.12);overflow:hidden;box-shadow:inset 0 1px 0 rgba(255,255,255,.1)}
+.term .bar{display:flex;align-items:center;gap:8px;padding:11px 16px;background:rgba(255,255,255,.05);font:600 17px var(--sans);color:var(--muted)}
+.term .bar i{width:11px;height:11px;border-radius:50%;background:#475569;display:inline-block}
+.term .bar i:nth-child(1){background:#fb7185}.term .bar i:nth-child(2){background:#fbbf24}.term .bar i:nth-child(3){background:#34d399}
+.term .bar span{margin-left:8px}
+.term pre{margin:0;padding:16px 20px;font:500 20px/1.55 var(--mono);color:#cbd5e1;white-space:pre-wrap}
+.flow{margin-top:6px;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.flow .pill{font-size:19px;padding:11px 18px}
+.flow .arr{color:var(--muted);font-size:22px}
+.tw{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.blink{animation:blink 1s steps(2) infinite}
+@keyframes blink{50%{opacity:0}}
+.side{position:absolute;right:96px;top:232px;width:580px;display:flex;flex-direction:column;gap:16px}
+.side .glass{padding:20px 24px}
+.side h3{margin:0 0 10px;font-size:21px;color:#fff}
+.keys{display:grid;grid-template-columns:auto 1fr;gap:7px 14px;font-size:16px;color:var(--muted);align-items:center}
+kbd{font:700 14px var(--mono);color:#fff;padding:4px 8px;border-radius:7px;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.22);box-shadow:inset 0 -2px 0 rgba(0,0,0,.35)}
+.road li{font-size:17px;line-height:1.38}
+.repo{font:700 19px var(--mono);color:#bae6fd}
+
+/* ---------- Dock ---------- */
+#dock{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);z-index:20;display:flex;align-items:center;gap:8px;padding:7px 10px;border-radius:999px;
+  background:rgba(14,18,38,.45);-webkit-backdrop-filter:blur(24px) saturate(180%);backdrop-filter:blur(24px) saturate(180%);
+  border:1px solid rgba(255,255,255,.14);box-shadow:inset 0 1px 0 rgba(255,255,255,.22),0 14px 40px rgba(0,0,0,.5);user-select:none}
+#dock button{all:unset;box-sizing:border-box;cursor:pointer;height:32px;min-width:32px;padding:0 10px;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;
+  font:600 14px/1 var(--sans);color:#dfe6ff;transition:background .2s, box-shadow .2s}
+#dock button:hover{background:rgba(255,255,255,.12)}
+#dock button:focus-visible{outline:2px solid var(--cyan)}
+#dock button.arrow{font-size:20px;padding:0 8px}
+#dock button[aria-pressed="true"]{background:linear-gradient(180deg,rgba(129,140,248,.45),rgba(56,189,248,.3));box-shadow:0 0 18px rgba(129,140,248,.5),inset 0 1px 0 rgba(255,255,255,.3)}
+#dock button:disabled{opacity:.35;cursor:default}
+#dots{display:flex;gap:6px;padding:0 4px}
+#dots button{min-width:0!important;width:10px;height:10px!important;padding:0!important;border-radius:50%;background:rgba(255,255,255,.25)}
+#dots button.on{width:26px;border-radius:6px;background:linear-gradient(90deg,var(--cyan),var(--violet));box-shadow:0 0 12px rgba(56,189,248,.7)}
+#counter{font:600 13px var(--mono);color:var(--muted);min-width:44px;text-align:center}
+#dock .sep{width:1px;height:20px;background:rgba(255,255,255,.15);margin:0 2px}
+@media (max-width:700px){#dots{display:none}}
+</style>
+</head>
+<body>
+<div id="bg"></div>
+<div id="fallback"></div>
+<canvas id="gl" aria-hidden="true"></canvas>
+
+<div id="stage">
+  <div id="labels"></div>
+
+  <!-- ============ 1 · HERO ============ -->
+  <section class="slide" data-title="Split-LoRA">
+    <div class="hero">
+      <span class="pill">Ship BA Hackathon · Buenos Aires · 13 dic 2026</span>
+      <h1 class="mega">Split-LoRA</h1>
+      <h2>Fine-tuning de modelos que <em>no entran</em> en una sola máquina.</h2>
+      <p class="lead">Cortamos el Transformer en la capa <b>K</b> y lo entrenamos entre dos máquinas distintas. Por el cable viajan solamente <code>H_K</code> (Forward) y <code>∂L/∂H_K</code> (Backward).</p>
+      <div class="row">
+        <span class="pill c">Mac M5 · MLX</span>
+        <span class="pill v">Mac / T4 · CUDA · PyTorch</span>
+        <span class="pill e">LoRA r=16</span>
+        <span class="pill">Protocolo HTTP binario</span>
+      </div>
+      <div class="presenters glass"><span class="dot"></span>Christian “Smoke” Rojas <span class="c-muted">&amp;</span> Mauro Tapia</div>
+    </div>
+  </section>
+
+  <!-- ============ 2 · THE WALL ============ -->
+  <section class="slide" data-title="El muro">
+    <div class="col-left">
+      <div class="eyebrow">02 · El problema</div>
+      <h2 class="title">El muro: la memoria<br>de una sola máquina</h2>
+      <p class="sub">Fine-tuning LoRA de <b>Qwen2.5-7B en bf16</b>. El modelo no entra en un nodo… pero partido en dos, sí.</p>
+      <div class="glass statcard oom">
+        <div class="k">1 nodo · presupuesto 12 GiB</div>
+        <div class="v">15.74 GiB <small>/ 12 GiB →</small> OOM</div>
+        <div class="d">Pesos + activaciones + estado de LoRA no caben en el nodo.</div>
+      </div>
+      <div class="glass statcard ok">
+        <div class="k">2 nodos · corte en la capa K</div>
+        <div class="v">7.97 <small>+</small> 8.33 <small>GiB → ENTRA</small></div>
+        <div class="d">Cada máquina carga solo su mitad de capas. Ninguna ve el modelo entero.</div>
+      </div>
+      <div class="note"><span class="badge calc">presupuesto calculado</span>&nbsp; memory_calculator.py · 12 GiB = presupuesto ilustrativo de un nodo.</div>
+    </div>
+  </section>
+
+  <!-- ============ 3 · PIPELINE (SHOWSTOPPER) ============ -->
+  <section class="slide" data-title="Pipeline">
+    <div class="pipe-head">
+      <div class="eyebrow">03 · Cómo funciona</div>
+      <h2 class="title">Un modelo, dos máquinas, un cable</h2>
+      <p class="sub">Movés K y el modelo se re-particiona en vivo. Dale play: Forward → H<sub>K</sub> → loss → ∂L/∂H<sub>K</sub> → Backward.</p>
+    </div>
+    <div class="pipe-right">
+      <div class="glass ctrl">
+        <button class="btn f" id="bF">▶ Forward <span class="mono">H_K</span></button>
+        <button class="btn b" id="bB">◀ Backward <span class="mono">dL/dH_K</span></button>
+        <button class="btn l" id="bL">⚡ Loop Completo <span class="mono">fwd+bwd</span></button>
+        <div class="kline"><span>Capa de corte</span><span><span class="kv" id="kVal">K = 14</span> <span class="mono" style="font-size:15px">/ N = 28</span></span></div>
+        <input type="range" id="kSlider" min="1" max="27" value="14" aria-label="Capa de corte K">
+        <div class="kinfo">N = 28 capas (ilustrativo). El paquete H<sub>K</sub> pesa <b class="mono">2.62 MB</b> para cualquier K: solo depende de B·T·D.</div>
+      </div>
+      <div class="glass log">
+        <h4><span>Status log</span><i></i></h4>
+        <div class="logbody" id="logBody"></div>
+      </div>
+    </div>
+    <div class="glass hud">
+      <div class="cells" id="cells"></div>
+      <div class="hudrow">
+        <div class="cap"><b class="c-cyan">Stage 0 · Node 0</b><br><span id="cap0">Embedding + Layers 0..13 + LoRA A₀,B₀</span></div>
+        <div class="track"><div class="pk" id="pk2d"></div></div>
+        <div class="cap r"><b class="c-violet">Stage 1 · Node 1</b><br><span id="cap1">Layers 14..27 + LM Head + Cross-Entropy L</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 4 · MATH ============ -->
+  <section class="slide" data-title="Matemática">
+    <div class="eyebrow">04 · Rigor</div>
+    <h2 class="title">Backprop exacto, partido en dos</h2>
+    <p class="sub">No es una aproximación: es la regla de la cadena cruzando un cable.</p>
+    <div class="mathlist">
+      <div class="glass mcard">
+        <div><div class="mnum">01 · Forward</div><h3>Split en la capa de corte K</h3><p>Stage 0 produce H<sub>K</sub>; Stage 1 termina el Forward y calcula la loss contra Y.</p></div>
+        <div class="eqs"><div class="tex" data-k="f1"></div><div class="tex" data-k="f2"></div></div>
+      </div>
+      <div class="glass mcard">
+        <div><div class="mnum">02 · Backward</div><h3>Backprop exacto a través del cable</h3><p>Stage 1 calcula g<sub>K</sub> y actualiza (A₁,B₁). Stage 0 aplica el VJP: <b>matemáticamente idéntico a backprop en un solo nodo.</b></p></div>
+        <div class="eqs"><div class="eqrow"><div class="tex" data-k="b1"></div><div class="tex" data-k="b2"></div></div><div class="codeline">mx.vjp  /  H_K.backward(g_K)</div></div>
+      </div>
+      <div class="glass mcard">
+        <div><div class="mnum">03 · LoRA</div><h3>Adapters chiquitos, base congelada</h3><p>Base 4-bit / bf16 congelada; solo entrenamos A y B (r=16). Cero traducción de nombres de pesos MLX ↔ PyTorch.</p></div>
+        <div class="eqs"><div class="eqrow"><div class="tex" data-k="l1"></div><div class="tex" data-k="l2"></div></div><div class="codeline e">por el cable solo cruzan tensores (B, T, D)</div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 5 · WIRE ============ -->
+  <section class="slide" data-title="Protocolo">
+    <div class="eyebrow">05 · El cable</div>
+    <h2 class="title">Protocolo binario y ancho de banda</h2>
+    <p class="sub">Un header chiquito + un tensor fp16 crudo. Nada más cruza la red.</p>
+    <div class="two">
+      <div class="glass panel">
+        <h3>Anatomía del paquete <span class="badge calc">B=1 · T=256 · D=5120</span></h3>
+        <div class="pkt"><div class="h" title="header"></div><div class="p">H_K · fp16 · 2,621,440 bytes</div></div>
+        <div class="pktlegend"><span class="c-mag">▌ header: 117 B</span><span>payload ≈ 2.62 MB</span></div>
+        <div class="formula"><div class="tex" data-k="w1"></div><div class="tex" data-k="w2" style="font-size:26px;margin-top:6px"></div></div>
+        <ul class="bul">
+          <li>Mismo tamaño en las dos direcciones: <code>H_K</code> va, <code>∂L/∂H_K</code> vuelve.</li>
+          <li>No depende de K ni de la cantidad de parámetros: solo de B·T·D.</li>
+          <li>Ningún peso viaja: MLX y PyTorch nunca necesitan ponerse de acuerdo en nombres de tensores.</li>
+        </ul>
+      </div>
+      <div class="glass panel">
+        <h3>Elegí el enlace</h3>
+        <div class="links" id="links"></div>
+        <div class="wtrack"><div class="wline"></div><div class="wnode">Node 0 · M5</div><div class="wpk" id="wpk"></div><div class="wnode r">Node 1</div></div>
+        <div class="wcap"><span>animación en cámara lenta ×10</span><span id="wsel" class="mono"></span></div>
+        <div class="bars" id="wbars"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 6 · MEMORY ============ -->
+  <section class="slide" data-title="Memoria">
+    <div class="eyebrow">06 · Presupuesto de memoria</div>
+    <h2 class="title">Matando la objeción “cuantizalo y listo”</h2>
+    <p class="sub">Cuantizar ayuda. Pero los modelos de 2026 no entran en una sola máquina ni siquiera en 4-bit.</p>
+    <div class="glass tbl" id="memTbl">
+      <div class="trow hd"><div>Modelo</div><div>1 nodo</div><div>Split en K (por nodo)</div></div>
+    </div>
+    <div class="foot"><span class="badge calc">presupuesto calculado</span> filas bf16: memory_calculator.py &nbsp;·&nbsp; <span class="badge est">estimado</span> Gemma 4 31B + columna 1 nodo 4-bit: pesos 4-bit en HF &nbsp;·&nbsp; <span class="badge med">medido</span> split Qwen3.8-27B: pico en vivo 13 dic 2026 (Mac M5 MLX · Kaggle T4×2 NF4) &nbsp;·&nbsp; línea punteada = presupuesto del nodo</div>
+  </section>
+
+  <!-- ============ 7 · PROOF ============ -->
+  <section class="slide" data-title="Pruebas">
+    <div class="eyebrow">07 · Medido el 12 dic 2026</div>
+    <h2 class="title">Números verificados, cero humo</h2>
+    <p class="sub">Todo lo de esta slide es <b>medido</b>. Lo que no cierra perfecto, también lo mostramos.</p>
+    <div class="grid3">
+      <div class="glass pcard">
+        <div class="top"><span>Tests</span><span class="badge med">medido</span></div>
+        <div class="big">22/22</div>
+        <p>tests unitarios + HTTP pasando en <b>MacBook Air M5</b>.</p>
+        <p class="mono" style="font-size:16px">mlx 0.32.5 · torch 2.15.0</p>
+      </div>
+      <div class="glass pcard">
+        <div class="top"><span>Paridad exacta · fp32</span><span class="badge med">medido</span></div>
+        <div class="big">0.0</div>
+        <p>max grad diff en los <b class="mono">56</b> tensores LoRA: split por HTTP vs single-node.</p>
+        <p><b class="mono">0.0</b> de diferencia en loss y pesos tras <b class="mono">5</b> pasos AdamW.</p>
+      </div>
+      <div class="glass pcard">
+        <div class="top"><span>fp16 en el cable</span><span class="badge med">medido</span></div>
+        <div class="big c">4.41e-5</div>
+        <p>max grad diff (Linux) · <b class="mono">4.75e-5</b> en Mac M5.</p>
+        <p><b class="mono">3.91e-5</b> de diferencia de loss a 5 pasos.</p>
+      </div>
+      <div class="glass pcard">
+        <div class="top"><span>Convergencia · 30 pasos</span><span class="badge med">medido</span></div>
+        <div class="db" id="db">
+          <div class="dbrow"><div class="lab"><span>2-way split · loss 4.637 → 3.291</span></div><div class="dbaxis"><div class="dbseg"></div><div class="dbdot s"><span>4.637</span></div><div class="dbdot e"><span>3.291</span></div></div></div>
+          <div class="dbrow"><div class="lab"><span>3-way split · loss 4.733 → 3.858</span></div><div class="dbaxis"><div class="dbseg"></div><div class="dbdot s"><span>4.733</span></div><div class="dbdot e"><span>3.858</span></div></div></div>
+        </div>
+        <p style="margin-top:auto;font-size:14.5px;color:var(--dim)">Eje: loss (← menor). Solo endpoints (inicio → paso 30), sin valores intermedios.</p>
+      </div>
+      <div class="glass pcard">
+        <div class="top"><span>Matiz de hardware real</span><span class="badge med">medido</span></div>
+        <p style="margin-top:14px">MLX CPU vs PyTorch: <b class="mono">1.997e-6</b> fwd · <b class="mono">2.480e-5</b> grad.</p>
+        <p>M5 Metal GPU (matmul fp32) agrega <b class="mono c-amber">0.27%</b> fwd · <b class="mono c-amber">0.998%</b> grad de diff relativa (peor tensor).</p>
+        <p style="color:var(--dim);font-size:15.5px">Documentado con transparencia: es el backend, no el split.</p>
+      </div>
+      <div class="glass pcard">
+        <div class="top"><span>Kaggle T4×2 · en vivo</span><span class="badge med">medido</span></div>
+        <div class="big a">216–254 ms</div>
+        <p>RTT para 2.62 MB vía cloudflared quick tunnel.</p>
+        <p>2× Tesla T4 (<b class="mono">29.1 GiB</b> VRAM) · bitsandbytes <b class="mono">0.51.0</b> NF4 + PEFT LoRA verificado.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 8 · 27B LIVE ============ -->
+  <section class="slide" data-title="27B en vivo">
+    <div class="lv-head">
+      <div class="eyebrow">08 · Qwen3.8-27B en vivo · 13 dic 2026</div>
+      <h2 class="title">27B partido en dos: Mac M5 ↔ T4×2</h2>
+      <p class="sub">Split-QLoRA de punta a punta: <b>Qwen/Qwen3.8-27B</b> · 64 capas · hidden 5120 · corte en <code>H_32</code> · SBC1 sobre cloudflared.</p>
+    </div>
+    <div class="lv">
+      <div class="lv-col">
+        <div class="glass lv-card lv-chart">
+          <div class="lv-top"><span>Loss por paso · 20 pasos reales · B=1 · T=128</span><span class="badge med">medido</span></div>
+          <div class="lv-chips">
+            <div class="lv-chip em"><div class="k">Mismas 8 ventanas · media</div><div class="v">0.812 → 0.603 <small class="c-em">−26%</small></div><div class="d">pasada 1 → pasada 2</div></div>
+            <div class="lv-chip co"><div class="k">Held-out · antes → después</div><div class="v">1.371 → 1.503 <small class="c-coral">sin mejora</small></div><div class="d">20 pasos sobre 8 ventanas: overfit</div></div>
+            <div class="lv-chip"><div class="k">Estabilidad</div><div class="v">20/20 · 19/20</div><div class="d">grads Stage 0 finitos · pasos AdamW Stage 1</div></div>
+          </div>
+          <div class="lv-svgw" id="lvChart"><div class="lv-tip" id="lvTip"></div></div>
+          <div class="lv-foot">Texto real: <i>Alice in Wonderland</i> (Project Gutenberg), 8 ventanas en ciclo · AdamW lr <b>2e-4</b> en ambos stages · 1 paso de Stage 1 salteado por el guard de overflow fp16.</div>
+        </div>
+        <div class="glass lv-card lv-time" id="lvTime">
+          <div class="lv-top"><span>Un paso end-to-end · mediana <b style="color:#fff">62.8 s</b></span><span class="r"><span style="letter-spacing:.06em;text-transform:none;font-weight:500">cursor ×10 velocidad</span><span class="badge med">medido</span></span></div>
+          <div class="tl"><div class="sg f" style="--w:16.93%" title="Stage 0 fwd · 10.6 s"></div><div class="sg n" style="--w:3.05%" title="Red ida+vuelta · 1.91 s"></div><div class="sg s" style="--w:2.09%" title="Stage 1 · 1.31 s"></div><div class="sg b" style="--w:77.93%" title="Stage 0 bwd · 48.8 s"></div><div class="scan"></div></div>
+          <div class="lv-leg">
+            <span class="it"><i style="background:#38bdf8"></i>Stage 0 fwd <b>10.6 s</b></span>
+            <span class="it"><i style="background:#e879f9"></i>red ida+vuelta <b>1.91 s</b></span>
+            <span class="it"><i style="background:#818cf8"></i>Stage 1 <b>1.31 s</b></span>
+            <span class="it"><i style="background:#fbbf24"></i>Stage 0 bwd <b>48.8 s</b></span>
+          </div>
+          <div class="lv-note">Medianas por fase. Domina el Mac bajo presión de memoria (swap); Stage 1 + red <b>~3.2 s</b>. Probe local sin contención (T=128): fwd <b>1.9 s</b> · bwd <b>9.9 s</b>.</div>
+        </div>
+      </div>
+      <div class="lv-col">
+        <div class="glass lv-node mac">
+          <div class="lv-top"><span>Stage 0 · MLX 0.32.5 · LoRA r=16 · 15.47M</span><span class="badge med">medido</span></div>
+          <div class="nm"><span class="dot"></span>MacBook Air M5 · 16 GB</div>
+          <div class="ly">embed + capas 0..31 · 4-bit affine g64 · 923 tensores</div>
+          <div class="lv-kv">
+            <div class="c"><div class="k">Pesos</div><div class="v">7.05 <small>GiB</small></div></div>
+            <div class="c"><div class="k">Pico</div><div class="v">9.10 <small>GiB</small></div></div>
+            <div class="c"><div class="k">HTTP Range fetch</div><div class="v">7.57<small>/16.05 GB</small></div></div>
+          </div>
+          <div class="lv-mem">
+            <div class="r"><span>M5</span><div class="t"><i class="pk" data-w="9.10"></i><i class="w" data-w="7.05"></i></div><span class="vv">7.05 → 9.10 GiB</span></div>
+            <div class="lg">pesos (sólido) → pico (rayado) · misma escala en Mac y T4</div>
+          </div>
+        </div>
+        <div class="glass lv-wire" id="lvWire">
+          <div class="lv-top"><span>Cable · SBC1 · cloudflared + rendezvous</span><span class="badge med">medido</span></div>
+          <div class="lv-wt"><div class="pu"></div><div class="pd"></div></div>
+          <div class="lv-wl"><span class="u">↑ <b>1.31 MB</b> · H_32 fp16 [1,128,5120]</span><span class="d">↓ <b>2.62 MB</b> · dL/dH_32 fp32</span></div>
+          <div class="lv-ws">RTT mediana <b class="mono" style="color:#fff">1.91 s</b> · token bearer por corrida · |H_32| máx ≤ 222 (seguro en fp16)</div>
+        </div>
+        <div class="glass lv-node t4">
+          <div class="lv-top"><span>Stage 1 · CUDA · LoRA r=16 · 15.47M</span><span class="badge med">medido</span></div>
+          <div class="nm"><span class="dot"></span>Kaggle · 2× Tesla T4</div>
+          <div class="ly">capas 32..63 + norm + lm_head · NF4 · bnb 0.51.0</div>
+          <div class="lv-kv">
+            <div class="c"><div class="k">Pesos</div><div class="v">4.93+5.66 <small>GiB</small></div></div>
+            <div class="c"><div class="k">Pico</div><div class="v">6.26/7.44 <small>GiB</small></div></div>
+            <div class="c"><div class="k">Por paso</div><div class="v">1,310 <small>ms</small></div></div>
+          </div>
+          <div class="lv-mem">
+            <div class="r"><span>GPU 0</span><div class="t"><i class="pk" data-w="6.26"></i><i class="w" data-w="4.93"></i></div><span class="vv">4.93 → 6.26 GiB</span></div>
+            <div class="r"><span>GPU 1</span><div class="t"><i class="pk" data-w="7.44"></i><i class="w" data-w="5.66"></i></div><span class="vv">5.66 → 7.44 GiB</span></div>
+            
+          </div>
+        </div>
+        <div class="glass lv-bd">
+          <div class="lv-top"><span>Chequeo en el corte · H_32</span><span class="badge med">medido</span></div>
+          <div class="lv-bdr">
+            <div class="n c-coral">16.67<small>loss · entradas random</small></div>
+            <div class="arr">→</div>
+            <div class="n c-em">1.371<small>held-out · H_32 real del Mac</small></div>
+            <div class="tx">MLX 4-bit y CUDA NF4 coinciden en el corte: RoPE <code>arange(T)</code>, full_attention cada 4ª capa.</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 9 · ALTERNATIVES ============ -->
+  <section class="slide" data-title="Alternativas">
+    <div class="eyebrow">09 · Prior art, sin humo</div>
+    <h2 class="title">¿Por qué no usar lo que ya existe?</h2>
+    <p class="sub">Respeto por lo que hay. Y claridad sobre qué problema resuelve cada uno.</p>
+    <div class="glass alt">
+      <div class="arow hd"><div>Enfoque</div><div>Qué resuelve</div><div>Límite / diferencia</div></div>
+      <div class="arow"><div class="nm">exo / llama.cpp RPC<span>inferencia distribuida</span></div><div class="tx">Reparten un modelo entre varias máquinas para <b>generar</b>.</div><div class="tx">Solo inferencia: <b class="c-coral">sin backprop</b>, sin LoRA fine-tuning.</div></div>
+      <div class="arow"><div class="nm">DiLoCo<span>data parallel</span></div><div class="tx">Entrena con sincronización infrecuente entre réplicas.</div>
+        <div class="tx">Replica el modelo completo en cada nodo → <b class="c-coral">no entrena un modelo más grande que una máquina.</b>
+          <div class="mini"><div class="r"><span>Mac + T4</span><div class="t"><i style="width:100%;background:var(--coral)"></i></div><span class="v">51.6 s</span></div><div class="r"><span>T4 solo</span><div class="t"><i style="width:75.6%;background:var(--cyan)"></i></div><span class="v">39.0 s</span></div><div style="font-size:13.5px;color:var(--dim)">Nuestro benchmark: Mac+T4 nunca le ganó a T4 solo (menos es mejor).</div></div>
+        </div></div>
+      <div class="arow"><div class="nm">Petals<span>prior art · WAN</span></div><div class="tx">Fine-tuning de adapters remotos sobre internet. Lo reconocemos como antecedente.</div><div class="tx">Nuestro foco: <b>zero-orchestrator</b>, heterogéneo LAN / USB-C, Mac ↔ T4 (MLX ↔ PyTorch).</div></div>
+      <div class="arow us"><div class="nm c-cyan">Split-LoRA<span>este proyecto</span></div><div class="tx">Entrenamiento LoRA real (backprop exacto) con el modelo partido en K.</div><div class="tx">Protocolo HTTP binario de <b class="mono">~200</b> líneas · paridad <b class="mono">0.0</b> en fp32 · 2.62 MB por dirección.</div></div>
+    </div>
+    <div class="glass trade"><span class="badge est">trade-offs</span><span>El pipeline es <b>secuencial</b>: un nodo espera al otro. La latencia del enlace se paga en cada paso. fp16 en el cable agrega hasta <span class="mono">4.75e-5</span> de grad diff.</span></div>
+  </section>
+
+  <!-- ============ 10 · DEMO ============ -->
+  <section class="slide" data-title="Demo">
+    <div class="eyebrow">10 · Demo en vivo</div>
+    <h2 class="title">Demo en vivo &amp; lo que sigue</h2>
+    <p class="sub">Primero el muro. Después, el mismo modelo partido en dos, entrenando.</p>
+    <div class="glass demo">
+      <div class="term"><div class="bar"><i></i><i></i><i></i><span>Terminal 1 · 1 nodo · 16 GB</span></div>
+<pre>▸ cargando el modelo completo en un solo nodo…
+<span class="c-coral">✗ OOM</span>  — no entra en 1×16 GB</pre></div>
+      <div class="tw">
+        <div class="term"><div class="bar"><i></i><i></i><i></i><span>Terminal 2 · Stage 0 · Mac M5 · MLX</span></div>
+<pre>capas 0..K-1 + LoRA A₀,B₀
+<span class="c-cyan">→ H_K</span>   2.62 MB fp16
+<span class="c-amber">← ∂L/∂H_K</span> · mx.vjp · AdamW</pre></div>
+        <div class="term"><div class="bar"><i></i><i></i><i></i><span>Terminal 3 · Stage 1 · CUDA</span></div>
+<pre>capas K..N-1 + LM Head + CE
+autograd · AdamW LoRA A₁,B₁
+<span class="c-em">loss ↓ en vivo</span><span class="blink">▌</span></pre></div>
+      </div>
+      <div class="flow"><span class="pill" style="border-color:rgba(251,113,133,.5);color:#fecdd3">① 1×16 GB → OOM</span><span class="arr">→</span><span class="pill c">② mismo modelo, split en K</span><span class="arr">→</span><span class="pill e">③ la loss baja en vivo</span></div>
+    </div>
+    <div class="side">
+      <div class="glass">
+        <h3>Roadmap</h3>
+        <ul class="bul road" style="margin-top:4px">
+          <li>Pipelining de micro-batches para solapar Forward y Backward.</li>
+          <li>Elegir K automáticamente según la memoria de cada nodo.</li>
+          <li>Transporte directo por Thunderbolt / USB-C.</li>
+          <li>Compresión opcional de activaciones en enlaces lentos.</li>
+        </ul>
+      </div>
+      <div class="glass">
+        <h3>Controles</h3>
+        <div class="keys">
+          <span><kbd>←</kbd> <kbd>→</kbd> <kbd>Space</kbd></span><span>navegar</span>
+          <span><kbd>1</kbd>…<kbd>9</kbd> <kbd>0</kbd> <kbd>#n</kbd></span><span>saltar a slide</span>
+          <span><kbd>F</kbd> · <kbd>O</kbd></span><span>fullscreen · 3D Orbit</span>
+        </div>
+      </div>
+      <div class="glass">
+        <div class="repo">github.com/MauroTapia/shipba-persona-patch</div>
+        <div style="margin-top:8px;font-size:18px;color:#dfe6ff">Christian “Smoke” Rojas · Mauro Tapia</div>
+        <div style="margin-top:4px;font-size:16px;color:var(--muted)">Gracias. ¿Preguntas?</div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<nav id="dock" aria-label="Navegación">
+  <button class="arrow" id="prevBtn" title="Anterior (←)" aria-label="Anterior">‹</button>
+  <div id="dots"></div>
+  <span id="counter">1 / 10</span>
+  <button class="arrow" id="nextBtn" title="Siguiente (→)" aria-label="Siguiente">›</button>
+  <span class="sep"></span>
+  <button id="orbitBtn" aria-pressed="false" title="Arrastrar para orbitar la escena (O)">3D Orbit</button>
+  <button id="fsBtn" title="Pantalla completa (F)" aria-label="Pantalla completa">⛶</button>
+</nav>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" crossorigin="anonymous"></script>
+<script>
+(function(){
+'use strict';
+
+/* =========================================================
+   Shared state
+   ========================================================= */
+const N = 28;                 // layers (illustrative)
+const NU = N + 2;             // units: 0 = embedding, 1..N = layers, N+1 = LM head
+const HERO_K = 14;
+let K = 14;
+const HEX = {c0:0x38bdf8, c1:0x818cf8, emb:0x34d399, head:0xf472b6, amb:0xfbbf24, mag:0xe879f9, coral:0xfb7185, em:0x34d399, white:0xffffff};
+const CSS = {c0:'#38bdf8', c1:'#818cf8', emb:'#34d399', head:'#f472b6', amb:'#fbbf24', mag:'#e879f9', em:'#34d399'};
+
+const vis = {
+  glow: new Float32Array(NU), glowCol: new Array(NU).fill(0xffffff),
+  nodeGlow: [0,0],
+  pkt: {active:false, dir:'f', p:0},
+  lossOn: false,
+  updUntil: [0,0],
+  wireSpeed: 1.2,
+  wallReset: false
+};
+const mouse = {x:0, y:0, sx:0, sy:0};
+const orbit = {on:false, yaw:0, pitch:0, drag:false, lx:0, ly:0};
+
+const slides = Array.from(document.querySelectorAll('.slide'));
+const TOTAL = slides.length;
+let cur = -1;
+const stage = document.getElementById('stage');
+let fit = {s:1, l:0, t:0, w:1920, h:1080, vw:1920, vh:1080};
+let gl = null;
+
+/* =========================================================
+   Stage fit (16:9, letterboxed)
+   ========================================================= */
+function layout(){
+  const vw = window.innerWidth, vh = window.innerHeight;
+  const s = Math.min(vw/1920, vh/1080);
+  const w = 1920*s, h = 1080*s;
+  fit = {s, l:(vw-w)/2, t:(vh-h)/2, w, h, vw, vh};
+  stage.style.transform = 'translate(' + fit.l + 'px,' + fit.t + 'px) scale(' + s + ')';
+  if (gl) gl.resize();
+}
+
+/* =========================================================
+   KaTeX
+   ========================================================= */
+const TEX = {
+  f1: 'H_K = f_{0..K-1}\\left(X;\\, W_0, A_0, B_0\\right)',
+  f2: '\\mathcal{L} = \\mathrm{CE}\\!\\left(f_{K..N-1}\\left(H_K;\\, W_1, A_1, B_1\\right),\\, Y\\right)',
+  b1: 'g_K = \\dfrac{\\partial \\mathcal{L}}{\\partial H_K}',
+  b2: '\\dfrac{\\partial \\mathcal{L}}{\\partial \\theta_0} = g_K^{\\top} \\cdot \\dfrac{\\partial H_K}{\\partial \\theta_0}',
+  l1: "W' = W_0 + \\dfrac{\\alpha}{r}\\, B A",
+  l2: 'r = 16,\\quad W_0\\ \\text{congelado (4-bit / bf16)}',
+  w1: '\\text{bytes} = B \\cdot T \\cdot D \\cdot 2',
+  w2: '= 1 \\cdot 256 \\cdot 5120 \\cdot 2 = 2{,}621{,}440\\ \\text{B}\\ (+117\\ \\text{B header})'
+};
+function renderTex(){
+  document.querySelectorAll('.tex[data-k]').forEach(function(el){
+    const src = TEX[el.dataset.k] || '';
+    if (typeof katex !== 'undefined') {
+      try { katex.render(src, el, {throwOnError:false, displayMode:false}); return; } catch(e) {}
+    }
+    el.classList.add('raw'); el.textContent = src;
+  });
+}
+
+/* =========================================================
+   Slide 3 · HUD cells + pipeline engine
+   ========================================================= */
+const cellsEl = document.getElementById('cells');
+const cells = [];
+for (let i=0;i<NU;i++){
+  const c = document.createElement('div');
+  c.className = 'cell';
+  c.textContent = i===0 ? 'E' : (i===NU-1 ? 'H' : String(i-1));
+  cellsEl.appendChild(c); cells.push(c);
+}
+const kSlider = document.getElementById('kSlider');
+const kVal = document.getElementById('kVal');
+const cap0 = document.getElementById('cap0'), cap1 = document.getElementById('cap1');
+const logBody = document.getElementById('logBody');
+const pk2d = document.getElementById('pk2d');
+const bF = document.getElementById('bF'), bB = document.getElementById('bB'), bL = document.getElementById('bL');
+
+function applyK(){
+  kVal.textContent = 'K = ' + K;
+  kSlider.style.setProperty('--pct', ((K-1)/26*100).toFixed(1) + '%');
+  cap0.textContent = 'Embedding + Layers 0..' + (K-1) + ' + LoRA A₀,B₀';
+  cap1.textContent = 'Layers ' + K + '..' + (N-1) + ' + LM Head + Cross-Entropy L';
+  for (let i=0;i<NU;i++){
+    const c = cells[i];
+    c.className = 'cell' + (i===0 ? ' emb' : i===NU-1 ? ' head' : (i<=K ? '' : ' s1')) + (i===K+1 ? ' cut' : '');
+  }
+}
+function log(kind, text){
+  const d = document.createElement('div');
+  d.className = 'll ' + kind; d.textContent = text;
+  logBody.appendChild(d);
+  while (logBody.children.length > 9) logBody.removeChild(logBody.firstChild);
+}
+const pipe = {token:0, fwdDone:false, mode:null};
+function cancelled(){ return 'cancel'; }
+function sleep(ms, tok){
+  return new Promise(function(res, rej){ setTimeout(function(){ tok===pipe.token ? res() : rej(cancelled()); }, ms); });
+}
+function tween(ms, tok, fn){
+  return new Promise(function(res, rej){
+    const t0 = performance.now();
+    function f(now){
+      if (tok!==pipe.token){ rej(cancelled()); return; }
+      const p = Math.min(1, (now-t0)/ms); fn(p);
+      if (p<1) requestAnimationFrame(f); else res();
+    }
+    requestAnimationFrame(f);
+  });
+}
+function flash(i, key){
+  vis.glow[i] = 1; vis.glowCol[i] = HEX[key];
+  vis.nodeGlow[i<=K ? 0 : 1] = 1;
+  const c = cells[i];
+  c.style.setProperty('--hot', CSS[key]);
+  c.classList.remove('hot'); void c.offsetWidth; c.classList.add('hot');
+}
+function setBusy(mode){
+  pipe.mode = mode;
+  bF.classList.toggle('busy', mode==='f');
+  bB.classList.toggle('busy', mode==='b');
+  bL.classList.toggle('busy', mode==='loop');
+  bL.firstChild.nodeValue = mode==='loop' ? '■ Detener loop ' : '⚡ Loop Completo ';
+}
+async function packet(dir, ms, tok){
+  vis.pkt.dir = dir; vis.pkt.p = 0; vis.pkt.active = true;
+  pk2d.classList.toggle('g', dir==='b'); pk2d.classList.add('on');
+  pktLabelText(dir);
+  await tween(ms, tok, function(p){
+    const e = p<.5 ? 2*p*p : 1-Math.pow(-2*p+2,2)/2;
+    vis.pkt.p = e;
+    pk2d.style.left = ((dir==='f' ? e : 1-e)*100) + '%';
+  });
+  vis.pkt.active = false; pk2d.classList.remove('on');
+}
+async function forward(tok){
+  vis.lossOn = false;
+  log('fwd', 'Node 0 · Embedding(X)');
+  flash(0,'emb'); await sleep(180, tok);
+  log('fwd', 'Node 0 · Forward capas 0..' + (K-1) + ' + LoRA A₀,B₀');
+  for (let L=0; L<K; L++){ flash(L+1,'c0'); await sleep(62, tok); }
+  log('wire', '→ cable: H_K ∈ R^(B×T×D) · fp16 · 2.62 MB');
+  await packet('f', 1350, tok);
+  log('fwd', 'Node 1 · Forward capas ' + K + '..' + (N-1) + ' + LoRA A₁,B₁');
+  for (let L=K; L<N; L++){ flash(L+1,'c1'); await sleep(62, tok); }
+  flash(NU-1,'head');
+  log('loss', 'Node 1 · LM Head + Cross-Entropy → L');
+  vis.lossOn = true;
+  await sleep(600, tok);
+}
+async function backward(tok){
+  log('bwd', 'Node 1 · autograd: L.backward() → g_K = ∂L/∂H_K');
+  flash(NU-1,'amb'); await sleep(90, tok);
+  for (let L=N-1; L>=K; L--){ flash(L+1,'amb'); await sleep(55, tok); }
+  vis.lossOn = false;
+  log('upd', 'Node 1 · AdamW update LoRA A₁,B₁');
+  for (let i=K+1;i<NU;i++) flash(i,'em');
+  vis.updUntil[1] = performance.now() + 1300;
+  await sleep(420, tok);
+  log('wire', '← cable: ∂L/∂H_K · fp16 · 2.62 MB');
+  await packet('b', 1350, tok);
+  log('bwd', 'Node 0 · mx.vjp / H_K.backward(g_K) · capas ' + (K-1) + '..0');
+  for (let L=K-1; L>=0; L--){ flash(L+1,'amb'); await sleep(55, tok); }
+  flash(0,'amb'); await sleep(90, tok);
+  log('upd', 'Node 0 · AdamW update LoRA A₀,B₀');
+  for (let i=0;i<=K;i++) flash(i,'em');
+  vis.updUntil[0] = performance.now() + 1300;
+  await sleep(450, tok);
+  log('ok', '✓ Paso completo · mismo gradiente que en 1 nodo');
+}
+function cancelPipe(){
+  pipe.token++;
+  vis.pkt.active = false; vis.lossOn = false;
+  pk2d.classList.remove('on');
+  setBusy(null);
+}
+async function runSeq(kind){
+  if (kind==='loop' && pipe.mode==='loop'){ cancelPipe(); log('info','Loop detenido.'); return; }
+  const tok = ++pipe.token;
+  vis.pkt.active = false; pk2d.classList.remove('on');
+  setBusy(kind);
+  try {
+    if (kind==='f'){ await forward(tok); pipe.fwdDone = true; }
+    else if (kind==='b'){
+      if (!pipe.fwdDone){ log('info','Backward necesita H_K: primero corre el Forward.'); await forward(tok); }
+      await backward(tok); pipe.fwdDone = false;
+    } else {
+      let n = 0;
+      for(;;){ n++; log('info','── Paso de entrenamiento #' + n + ' ──'); await forward(tok); await backward(tok); pipe.fwdDone=false; await sleep(600, tok); }
+    }
+  } catch(e) { /* cancelado */ }
+  if (tok===pipe.token) setBusy(null);
+}
+bF.addEventListener('click', function(){ runSeq('f'); });
+bB.addEventListener('click', function(){ runSeq('b'); });
+bL.addEventListener('click', function(){ runSeq('loop'); });
+kSlider.addEventListener('input', function(){
+  const v = parseInt(kSlider.value,10);
+  if (v!==K){ if (pipe.mode) cancelPipe(); pipe.fwdDone=false; K = v; applyK(); }
+});
+kSlider.addEventListener('change', function(){
+  log('info', 'Corte en K=' + K + ' → Node 0: ' + (K+1) + ' bloques · Node 1: ' + (N-K+1) + ' bloques');
+});
+applyK();
+log('info', 'Listo. Elegí K y apretá ▶ Forward.');
+
+/* =========================================================
+   Slide 5 · link picker + packet sim
+   ========================================================= */
+const LINKS = [
+  {name:'localhost · M5', disp:'3.30 ms', ms:[3.30,3.30], tag:'med'},
+  {name:'Thunderbolt', disp:'~3 ms', ms:[3,3], tag:'est'},
+  {name:'Gigabit LAN', disp:'~32 ms', ms:[32,32], tag:'est'},
+  {name:'cloudflared → Kaggle T4×2', disp:'216–254 ms', ms:[216,254], tag:'med'}
+];
+const linksEl = document.getElementById('links'), wbars = document.getElementById('wbars');
+const wpk = document.getElementById('wpk'), wsel = document.getElementById('wsel');
+const wire = {sel:0, p:0, dir:1, dur:60, pause:300};
+const MAXMS = 254;
+LINKS.forEach(function(L, i){
+  const b = document.createElement('button');
+  b.className = 'lk'; b.type = 'button';
+  b.innerHTML = '<div class="n"><span>' + L.name + '</span><span class="badge ' + L.tag + '">' + (L.tag==='med'?'medido':'estimado') + '</span></div><div class="t">' + L.disp + '</div>';
+  b.addEventListener('click', function(){ selectLink(i); });
+  linksEl.appendChild(b);
+  const r = document.createElement('div');
+  r.className = 'br';
+  let bar;
+  if (L.ms[0]!==L.ms[1]) bar = '<div class="fl" style="width:' + (L.ms[0]/MAXMS*100) + '%"></div><div class="rg" style="left:' + (L.ms[0]/MAXMS*100) + '%;width:' + ((L.ms[1]-L.ms[0])/MAXMS*100) + '%"></div>';
+  else bar = '<div class="fl" style="width:' + (L.ms[0]/MAXMS*100) + '%"></div>';
+  r.innerHTML = '<span>' + L.name + '</span><div class="tr">' + bar + '</div><span class="vv">' + L.disp + '</span>';
+  wbars.appendChild(r);
+});
+function pickDur(){
+  const L = LINKS[wire.sel];
+  const ms = L.ms[0] + Math.random()*(L.ms[1]-L.ms[0]);
+  wire.dur = Math.max(30, ms*10);
+}
+function selectLink(i){
+  wire.sel = i;
+  Array.from(linksEl.children).forEach(function(b,j){ b.classList.toggle('sel', j===i); });
+  Array.from(wbars.children).forEach(function(b,j){ b.classList.toggle('on', j===i); });
+  const L = LINKS[i];
+  wsel.textContent = L.disp + ' · ' + (L.tag==='med'?'medido':'estimado') + ' · 2.62 MB';
+  const mid = (L.ms[0]+L.ms[1])/2;
+  vis.wireSpeed = 1.4/(1+mid/40);
+  wire.p = 0; wire.pause = 120; pickDur();
+}
+selectLink(0);
+function wireTick(dt){
+  if (cur!==4) return;
+  if (wire.pause>0){
+    wire.pause -= dt*1000;
+    if (wire.pause<=0){ wire.p=0; wire.dir*=-1; pickDur(); }
+  } else {
+    wire.p += dt*1000/wire.dur;
+    if (wire.p>=1){ wire.p=1; wire.pause=380; }
+  }
+  const x = wire.dir>0 ? wire.p : 1-wire.p;
+  wpk.style.left = 'calc(150px + (100% - 300px) * ' + x.toFixed(4) + ')';
+  wpk.classList.toggle('back', wire.dir<0);
+  wpk.style.opacity = wire.pause>0 ? '0.25' : '1';
+}
+
+/* =========================================================
+   Slide 6 · memory table
+   ========================================================= */
+const MEM = [
+  {m:'Qwen2.5-7B', p:'bf16 · presupuesto calculado', tag:'calc', one:15.74, oneTxt:'15.74 GiB', budget:[[12,'12 GiB']],
+   split:[{v:7.97,c:'c',t:'7.97 GiB'},{v:8.33,c:'v',t:'8.33 GiB'}], sTxt:'7.97 / 8.33 GiB', sNote:'2 nodos'},
+  {m:'Llama-3.1-8B', p:'bf16 · presupuesto calculado', tag:'calc', one:16.49, oneTxt:'16.49 GiB', budget:[[12,'12 GiB']],
+   split:[{v:8.37,c:'c',t:''},{v:8.68,c:'v',t:''}], sTxt:'8.37 / 8.68 GiB', sNote:'2 nodos'},
+  {m:'Qwen2.5-14B', p:'bf16 · presupuesto calculado', tag:'calc', one:29.56, oneTxt:'29.56 GiB', budget:[[12,'12 GiB']],
+   split:[{v:10.05,c:'c'},{v:10.22,c:'v'},{v:10.41,c:'g'}], sTxt:'10.05 / 10.22 / 10.41 GiB', sNote:'3 nodos'},
+  {m:'Qwen3.8-27B', p:'4-bit · split medido en vivo', tag:'med', one:16.1, oneTxt:'16.1 GB', oneNote:'1×16 GB Mac / 1×15 GB T4: OOM incluso en 4-bit', budget:[[15,'15 GB'],[16,'16 GB']],
+   split:[{v:9.10,c:'c'},{v:6.26,c:'v'},{v:7.44,c:'v'}], sTxt:'Mac M5 9.10 GiB (MLX) · T4×2 6.26 + 7.44 GiB', sNote:'pico medido · T=128', sBadge:'med'},
+  {m:'Gemma 4 31B', p:'4-bit (2026) · solo pesos', tag:'est', one:18.4, oneTxt:'18.4 GB', oneNote:'OOM incluso en 4-bit', budget:[[15,'15 GB'],[16,'16 GB']],
+   split:[{v:10,lo:9,c:'rng'},{v:7,lo:6,c:'rng'}], sTxt:'~9–10 GB 2-way · ~6–7 GB 3-way', sNote:''}
+];
+const SCALE = 32, ONEW = 560;
+const memTbl = document.getElementById('memTbl');
+MEM.forEach(function(r){
+  const row = document.createElement('div'); row.className = 'trow';
+  let ticks = '';
+  r.budget.forEach(function(b, j){ ticks += '<div class="tick" style="left:' + (b[0]/SCALE*100) + '%">' + (j===r.budget.length-1 ? '<span>' + (r.budget.length>1 ? '15 · 16 GB' : b[1]) + '</span>' : '') + '</div>'; });
+  let one = '<div class="bx"><div class="bline"><div class="bfill r" data-w="' + (r.one/SCALE*100) + '"></div>' + ticks + '</div>' +
+    '<div class="bval">' + r.oneTxt + ' <span class="badge oom">OOM</span>' + (r.oneNote ? '<span class="s">' + r.oneNote + '</span>' : '') + '</div></div>';
+  let sp = '<div class="bx">';
+  r.split.forEach(function(s, j){
+    const style = s.c==='rng' ? ' style="--solid:' + (s.lo/s.v*100) + '%"' : '';
+    sp += '<div class="bline" style="height:' + (r.split.length>2?12:14) + 'px;margin:' + (r.split.length>2?3:4) + 'px 0"><div class="bfill ' + s.c + '"' + style + ' data-w="' + (s.v/SCALE*100) + '"></div>' + (j===0 ? ticks.replace(/<span[^>]*>[^<]*<\/span>/g,'') : ticks.replace(/<span[^>]*>[^<]*<\/span>/g,'')) + '</div>';
+  });
+  sp += '<div class="bval">' + r.sTxt + ' <span class="badge fit">ENTRA</span>' + (r.sBadge ? '<span class="badge ' + r.sBadge + '">medido</span>' : '') + (r.sNote ? '<span class="s">' + r.sNote + '</span>' : '') + '</div></div>';
+  row.innerHTML = '<div class="mname">' + r.m + '<span>' + r.p + ' <span class="badge ' + r.tag + '" style="display:inline-block;margin:0 0 0 6px;font-size:11px">' + ({calc:'calculado',est:'estimado',med:'medido'}[r.tag]) + '</span></span></div>' + one + sp;
+  memTbl.appendChild(row);
+});
+function animateMem(on){
+  memTbl.querySelectorAll('.bfill').forEach(function(b, i){
+    b.style.transitionDelay = on ? (i*45) + 'ms' : '0ms';
+    b.style.width = on ? b.dataset.w + '%' : '0%';
+  });
+}
+
+/* =========================================================
+   Slide 8 · Qwen3.8-27B live run (measured 13 dic 2026)
+   ========================================================= */
+const LV_LOSS = [0.7059,0.2795,0.6515,0.6014,0.7835,1.1427,0.7428,1.5924,0.558,0.2379,0.713,0.4767,0.3433,0.7604,0.7016,1.0308,0.6801,0.2731,0.815,0.457];
+const lvW = document.getElementById('lvChart'), lvTip = document.getElementById('lvTip');
+let lvPath = null, lvLen = 0, lvBuilt = false;
+function buildLive(){
+  const W = lvW.offsetWidth, H = lvW.offsetHeight;
+  if (!W || !H) return;
+  lvBuilt = true;
+  const NS = 'http://www.w3.org/2000/svg';
+  const ml = 54, mr = 18, mt = 26, mb = 34, YMAX = 1.75;
+  const X = function(i){ return ml + (i-1)/(LV_LOSS.length-1)*(W-ml-mr); };
+  const Y = function(v){ return mt + (1 - v/YMAX)*(H-mt-mb); };
+  let g = '<defs><linearGradient id="lvGrad" x1="0" x2="1" y1="0" y2="0"><stop offset="0" stop-color="#38bdf8"/><stop offset=".5" stop-color="#a5b4fc"/><stop offset="1" stop-color="#34d399"/></linearGradient>' +
+          '<linearGradient id="lvArea" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="rgba(56,189,248,.28)"/><stop offset="1" stop-color="rgba(56,189,248,0)"/></linearGradient></defs>';
+  [0, 0.5, 1.0, 1.5].forEach(function(v){
+    g += '<line class="gl" x1="' + ml + '" x2="' + (W-mr) + '" y1="' + Y(v) + '" y2="' + Y(v) + '"/>';
+    g += '<text class="ax" x="' + (ml-10) + '" y="' + (Y(v)+4) + '" text-anchor="end">' + v.toFixed(1) + '</text>';
+  });
+  [1,4,8,12,16,20].forEach(function(i){ g += '<text class="ax" x="' + X(i) + '" y="' + (H-mb+20) + '" text-anchor="middle">' + i + '</text>'; });
+  g += '<text class="axt" x="' + (W-mr) + '" y="' + (H-2) + '" text-anchor="end">paso →</text>';
+  g += '<text class="axt" x="' + 2 + '" y="' + (mt-12) + '">loss ↓</text>';
+  // pass boundaries at steps 8 | 9 and 16 | 17
+  const b1 = (X(8)+X(9))/2, b2 = (X(16)+X(17))/2;
+  [b1, b2].forEach(function(x){ g += '<line class="pb" x1="' + x + '" x2="' + x + '" y1="' + (mt-6) + '" y2="' + (H-mb) + '"/>'; });
+  g += '<text class="pbl" x="' + ((ml+b1)/2) + '" y="' + (mt-8) + '" text-anchor="middle">pasada 1 · pasos 1–8</text>';
+  g += '<text class="pbl" x="' + ((b1+b2)/2) + '" y="' + (mt-8) + '" text-anchor="middle">pasada 2 · 9–16</text>';
+  g += '<text class="pbl" x="' + ((b2+W-mr)/2) + '" y="' + (mt-8) + '" text-anchor="middle">17–20</text>';
+  // pass means
+  g += '<line class="mean" stroke="#7dd3fc" x1="' + X(1) + '" x2="' + X(8) + '" y1="' + Y(0.812) + '" y2="' + Y(0.812) + '"/>';
+  g += '<line class="mean" stroke="#34d399" x1="' + X(9) + '" x2="' + X(16) + '" y1="' + Y(0.603) + '" y2="' + Y(0.603) + '"/>';
+  g += '<text class="meanl" fill="#bae6fd" x="' + (X(1)+4) + '" y="' + (Y(0.812)-8) + '">media 0.812</text>';
+  g += '<text class="meanl" fill="#6ee7b7" x="' + ((X(12)+X(13))/2) + '" y="' + (Y(0.603)-8) + '" text-anchor="middle">media 0.603</text>';
+  // line + area
+  let d = '';
+  LV_LOSS.forEach(function(v, j){ d += (j ? 'L' : 'M') + X(j+1).toFixed(1) + ' ' + Y(v).toFixed(1); });
+  g += '<path class="area" fill="url(#lvArea)" d="' + d + 'L' + X(20) + ' ' + Y(0) + 'L' + X(1) + ' ' + Y(0) + 'Z"/>';
+  g += '<path class="ln" id="lvLine" d="' + d + '"/>';
+  LV_LOSS.forEach(function(v, j){
+    g += '<circle class="hit" data-i="' + j + '" cx="' + X(j+1) + '" cy="' + Y(v) + '" r="16"/>';
+    g += '<circle class="pt" cx="' + X(j+1) + '" cy="' + Y(v) + '" r="5" style="transition-delay:' + (j*70) + 'ms"/>';
+  });
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+  svg.setAttribute('role', 'img');
+  svg.setAttribute('aria-label', 'Loss por paso, 20 pasos: ' + LV_LOSS.join(', '));
+  svg.innerHTML = g;
+  lvW.insertBefore(svg, lvTip);
+  lvPath = svg.querySelector('#lvLine');
+  lvLen = lvPath.getTotalLength();
+  lvPath.style.strokeDasharray = lvLen; lvPath.style.strokeDashoffset = lvLen;
+  svg.querySelectorAll('.hit').forEach(function(h){
+    h.addEventListener('mouseenter', function(){
+      const j = +h.dataset.i;
+      lvTip.innerHTML = 'paso ' + (j+1) + ' · loss <b>' + LV_LOSS[j] + '</b>';
+      lvTip.style.left = h.getAttribute('cx') + 'px'; lvTip.style.top = h.getAttribute('cy') + 'px';
+      lvTip.classList.add('on');
+    });
+    h.addEventListener('mouseleave', function(){ lvTip.classList.remove('on'); });
+  });
+}
+function animateLive(on){
+  if (!lvBuilt) buildLive();
+  lvW.classList.toggle('on', on);
+  document.getElementById('lvTime').classList.toggle('on', on);
+  document.getElementById('lvWire').classList.toggle('on', on);
+  if (lvPath){
+    lvPath.style.transition = on ? 'stroke-dashoffset 1.4s cubic-bezier(.4,.1,.2,1) .2s' : 'none';
+    lvPath.style.strokeDashoffset = on ? 0 : lvLen;
+  }
+  document.querySelectorAll('.lv-mem .t i').forEach(function(b, i){
+    b.style.transitionDelay = on ? (300 + i*90) + 'ms' : '0ms';
+    b.style.width = on ? (parseFloat(b.dataset.w)/9.10*100) + '%' : '0%';
+  });
+}
+
+/* =========================================================
+   Slide 7 · dumbbell (endpoints only)
+   ========================================================= */
+const DB = [[4.637,3.291],[4.733,3.858]];
+const DBMIN = 3.0, DBMAX = 5.0;
+function dbx(v){ return ((v-DBMIN)/(DBMAX-DBMIN))*100; }
+function animateDB(on){
+  document.querySelectorAll('#db .dbaxis').forEach(function(ax, i){
+    const s = DB[i][0], e = on ? DB[i][1] : DB[i][0];
+    const ds = ax.querySelector('.dbdot.s'), de = ax.querySelector('.dbdot.e'), seg = ax.querySelector('.dbseg');
+    ds.style.left = dbx(s) + '%'; de.style.left = dbx(e) + '%';
+    seg.style.left = dbx(e) + '%'; seg.style.width = (dbx(s)-dbx(e)) + '%';
+  });
+}
+animateDB(false);
+
+/* =========================================================
+   Three.js scene
+   ========================================================= */
+function createGL(){
+  if (typeof THREE === 'undefined') return null;
+  let ok = false;
+  try {
+    const tc = document.createElement('canvas');
+    const ctx = tc.getContext('webgl2') || tc.getContext('webgl');
+    ok = !!ctx;
+    if (ctx){ const ext = ctx.getExtension('WEBGL_lose_context'); if (ext) ext.loseContext(); }
+  } catch(e){ ok = false; }
+  if (!ok) return null;
+
+  const canvas = document.getElementById('gl');
+  let renderer;
+  try {
+    renderer = new THREE.WebGLRenderer({canvas:canvas, antialias:true, alpha:true, powerPreference:'high-performance'});
+  } catch(e){ return null; }
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setClearColor(0x000000, 0);
+
+  const scene = new THREE.Scene();
+  scene.fog = new THREE.FogExp2(0x070a18, 0.028);
+  const camera = new THREE.PerspectiveCamera(40, 16/9, 0.1, 200);
+  camera.position.set(0,0,12);
+
+  scene.add(new THREE.AmbientLight(0x9aa6ff, 0.55));
+  scene.add(new THREE.HemisphereLight(0x7dd3fc, 0x1e1b4b, 0.6));
+  const d1 = new THREE.DirectionalLight(0x38bdf8, 1.4); d1.position.set(-6,5,6); scene.add(d1);
+  const d2 = new THREE.DirectionalLight(0x818cf8, 1.2); d2.position.set(6,3,4); scene.add(d2);
+  const d3 = new THREE.DirectionalLight(0xffffff, 0.6); d3.position.set(0,8,2); scene.add(d3);
+
+  /* glow texture */
+  const gc = document.createElement('canvas'); gc.width = gc.height = 128;
+  const g2 = gc.getContext('2d');
+  const gr = g2.createRadialGradient(64,64,0,64,64,64);
+  gr.addColorStop(0,'rgba(255,255,255,1)'); gr.addColorStop(.18,'rgba(255,255,255,.65)');
+  gr.addColorStop(.45,'rgba(255,255,255,.16)'); gr.addColorStop(1,'rgba(255,255,255,0)');
+  g2.fillStyle = gr; g2.fillRect(0,0,128,128);
+  const glowTex = new THREE.CanvasTexture(gc);
+  glowTex.colorSpace = THREE.SRGBColorSpace;
+  function sprite(color, scale, opacity){
+    const m = new THREE.SpriteMaterial({map:glowTex, color:color, blending:THREE.AdditiveBlending, transparent:true, depthWrite:false, opacity:opacity==null?1:opacity});
+    const s = new THREE.Sprite(m); s.scale.setScalar(scale); return s;
+  }
+
+  /* aura lights */
+  const AURA_C = [HEX.c0, HEX.c1, HEX.em, HEX.coral];
+  const auras = AURA_C.map(function(c, i){
+    const s = sprite(c, 22, 0.22); s.position.set((i-1.5)*9, (i%2?4:-4), -26); scene.add(s);
+    return {s:s, base:new THREE.Vector3((i-1.5)*9, (i%2?4:-4), -26), op:0.22};
+  });
+
+  /* stars */
+  const SC = 1400;
+  const sp = new Float32Array(SC*3), scol = new Float32Array(SC*3);
+  const pal = [new THREE.Color(0xffffff), new THREE.Color(HEX.c0), new THREE.Color(HEX.c1), new THREE.Color(HEX.em)];
+  for (let i=0;i<SC;i++){
+    sp[i*3] = (Math.random()-.5)*90; sp[i*3+1] = (Math.random()-.5)*55; sp[i*3+2] = -45 + Math.random()*48;
+    const c = pal[(Math.random()*pal.length)|0]; scol[i*3]=c.r; scol[i*3+1]=c.g; scol[i*3+2]=c.b;
+  }
+  const sg = new THREE.BufferGeometry();
+  sg.setAttribute('position', new THREE.BufferAttribute(sp,3));
+  sg.setAttribute('color', new THREE.BufferAttribute(scol,3));
+  const stars = new THREE.Points(sg, new THREE.PointsMaterial({size:.13, map:glowTex, vertexColors:true, transparent:true, opacity:.75, blending:THREE.AdditiveBlending, depthWrite:false, sizeAttenuation:true}));
+  scene.add(stars);
+
+  /* transformer slabs */
+  const slabGeo = new THREE.BoxGeometry(2.2, 0.065, 1.4);
+  const edgeGeo = new THREE.EdgesGeometry(slabGeo);
+  const U = [];
+  for (let i=0;i<NU;i++){
+    const base = i===0 ? HEX.emb : (i===NU-1 ? HEX.head : HEX.c0);
+    const mat = new THREE.MeshPhysicalMaterial({color:base, emissive:base, emissiveIntensity:.25, metalness:.15, roughness:.12, clearcoat:1, clearcoatRoughness:.08, transparent:true, opacity:.45, depthWrite:false});
+    const mesh = new THREE.Mesh(slabGeo, mat);
+    const emat = new THREE.LineBasicMaterial({color:base, transparent:true, opacity:.8, blending:THREE.AdditiveBlending, depthWrite:false});
+    mesh.add(new THREE.LineSegments(edgeGeo, emat));
+    mesh.renderOrder = 2;
+    scene.add(mesh);
+    U.push({mesh:mesh, mat:mat, emat:emat, pos:new THREE.Vector3(0,-8,-10), tp:new THREE.Vector3(), sc:.01, ts:1, op:0, to:0,
+      rot:new THREE.Vector3(), tr:new THREE.Vector3(), col:new THREE.Color(base), tcol:new THREE.Color(base)});
+  }
+
+  /* hardware nodes (crystals) */
+  function makeNode(color){
+    const g = new THREE.Group();
+    const cm = new THREE.MeshPhysicalMaterial({color:color, emissive:color, emissiveIntensity:.5, metalness:.1, roughness:.05, clearcoat:1, transparent:true, opacity:.55, flatShading:true, depthWrite:false});
+    const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.5, 0), cm);
+    crystal.scale.set(1, 1.35, 1);
+    const wire = new THREE.LineSegments(new THREE.EdgesGeometry(crystal.geometry), new THREE.LineBasicMaterial({color:0xffffff, transparent:true, opacity:.7, blending:THREE.AdditiveBlending, depthWrite:false}));
+    crystal.add(wire);
+    const halo = sprite(color, 2.4, .7);
+    const ringM = new THREE.MeshBasicMaterial({color:color, transparent:true, opacity:.5, side:THREE.DoubleSide, blending:THREE.AdditiveBlending, depthWrite:false});
+    const ring = new THREE.Mesh(new THREE.RingGeometry(.85, .9, 64), ringM);
+    ring.rotation.x = -Math.PI/2; ring.position.y = -.62;
+    const ring2 = new THREE.Mesh(new THREE.RingGeometry(1.15, 1.17, 64), ringM);
+    ring2.rotation.x = -Math.PI/2; ring2.position.y = -.62;
+    g.add(halo); g.add(crystal); g.add(ring); g.add(ring2);
+    scene.add(g);
+    return {g:g, crystal:crystal, cm:cm, halo:halo, ring:ring, ring2:ring2, pos:new THREE.Vector3(0,-6,0), tp:new THREE.Vector3(), sc:.01, ts:1, base:new THREE.Color(color)};
+  }
+  const nodes = [makeNode(HEX.c0), makeNode(HEX.c1)];
+
+  /* cable */
+  const curve = new THREE.QuadraticBezierCurve3(new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3());
+  const CP = 110;
+  const cpos = new Float32Array(CP*3), ccol = new Float32Array(CP*3);
+  const ca = new THREE.Color(HEX.c0), cb = new THREE.Color(HEX.c1), ctmp = new THREE.Color();
+  for (let i=0;i<CP;i++){ ctmp.copy(ca).lerp(cb, i/(CP-1)); ccol[i*3]=ctmp.r; ccol[i*3+1]=ctmp.g; ccol[i*3+2]=ctmp.b; }
+  const cGeo = new THREE.BufferGeometry();
+  cGeo.setAttribute('position', new THREE.BufferAttribute(cpos,3));
+  cGeo.setAttribute('color', new THREE.BufferAttribute(ccol,3));
+  const cPts = new THREE.Points(cGeo, new THREE.PointsMaterial({size:.16, map:glowTex, vertexColors:true, transparent:true, opacity:.9, blending:THREE.AdditiveBlending, depthWrite:false}));
+  const cLine = new THREE.Line(cGeo, new THREE.LineBasicMaterial({vertexColors:true, transparent:true, opacity:.8, blending:THREE.AdditiveBlending, depthWrite:false}));
+  scene.add(cPts); scene.add(cLine);
+  let cableOp = 0;
+
+  /* flow particles */
+  const FP = 44;
+  const fpos = new Float32Array(FP*3), fcol = new Float32Array(FP*3), fu = new Float32Array(FP);
+  const cAmb = new THREE.Color(HEX.amb), cCy = new THREE.Color(0x7dd3fc);
+  for (let i=0;i<FP;i++){
+    fu[i] = Math.random();
+    const c = i < FP*0.62 ? cCy : cAmb; fcol[i*3]=c.r; fcol[i*3+1]=c.g; fcol[i*3+2]=c.b;
+  }
+  const fGeo = new THREE.BufferGeometry();
+  fGeo.setAttribute('position', new THREE.BufferAttribute(fpos,3));
+  fGeo.setAttribute('color', new THREE.BufferAttribute(fcol,3));
+  const fMat = new THREE.PointsMaterial({size:.34, map:glowTex, vertexColors:true, transparent:true, opacity:.9, blending:THREE.AdditiveBlending, depthWrite:false});
+  const flow = new THREE.Points(fGeo, fMat);
+  scene.add(flow);
+
+  /* packet */
+  const pkt = new THREE.Group();
+  const pktCore = new THREE.Mesh(new THREE.BoxGeometry(.42,.24,.24), new THREE.MeshBasicMaterial({color:0xffffff, transparent:true, opacity:.95}));
+  const pktGlow = sprite(HEX.c0, 2.2, 1);
+  pkt.add(pktGlow); pkt.add(pktCore);
+  const trail = [];
+  for (let i=0;i<8;i++){ const s = sprite(HEX.c0, 1.1-i*.1, .5-i*.05); scene.add(s); trail.push(s); }
+  scene.add(pkt);
+
+  /* VRAM wall (slide 2) */
+  const wall = new THREE.Group(); scene.add(wall);
+  const WALL_BASE = -1.75, TUBE_H = 3.0; // 3.0 units = 12 GiB budget
+  const tubes = [];
+  function makeTube(x, r, fillColor, target){
+    const tm = new THREE.MeshPhysicalMaterial({color:0xc7d2fe, transparent:true, opacity:.13, roughness:.05, metalness:0, clearcoat:1, side:THREE.DoubleSide, depthWrite:false});
+    const tube = new THREE.Mesh(new THREE.CylinderGeometry(r, r, TUBE_H, 64, 1, true), tm);
+    tube.position.set(x, WALL_BASE + TUBE_H/2, 0);
+    const fm = new THREE.MeshStandardMaterial({color:fillColor, emissive:fillColor, emissiveIntensity:.7, transparent:true, opacity:.62, roughness:.3, depthWrite:false});
+    const fill = new THREE.Mesh(new THREE.CylinderGeometry(r*.9, r*.9, 1, 64), fm);
+    fill.position.set(x, WALL_BASE, 0);
+    const ringPts = [];
+    for (let i=0;i<=64;i++){ const a = i/64*Math.PI*2; ringPts.push(new THREE.Vector3(Math.cos(a)*r, 0, Math.sin(a)*r)); }
+    const rg = new THREE.BufferGeometry().setFromPoints(ringPts);
+    const rmTop = new THREE.LineBasicMaterial({color:0xffffff, transparent:true, opacity:.8, blending:THREE.AdditiveBlending, depthWrite:false});
+    const rTop = new THREE.Line(rg, rmTop); rTop.position.set(x, WALL_BASE+TUBE_H, 0);
+    const rBot = new THREE.Line(rg, rmTop); rBot.position.set(x, WALL_BASE, 0);
+    const cap = sprite(fillColor, 2.2, .8); cap.position.set(x, WALL_BASE, 0);
+    wall.add(tube); wall.add(fill); wall.add(rTop); wall.add(rBot); wall.add(cap);
+    const T = {x:x, r:r, tube:tube, tm:tm, fill:fill, fm:fm, rTop:rTop, rmTop:rmTop, cap:cap, h:0, th:target, color:fillColor};
+    tubes.push(T); return T;
+  }
+  const bigT = makeTube(1.4, .62, HEX.coral, 15.74/12*TUBE_H);
+  const h0T = makeTube(4.25, .5, HEX.em, 7.97/12*TUBE_H);
+  const h1T = makeTube(5.65, .5, HEX.c0, 8.33/12*TUBE_H);
+  const sparkN = 40, sparkPos = new Float32Array(sparkN*3), sparkSeed = new Float32Array(sparkN);
+  for (let i=0;i<sparkN;i++) sparkSeed[i] = Math.random();
+  const sparkGeo = new THREE.BufferGeometry(); sparkGeo.setAttribute('position', new THREE.BufferAttribute(sparkPos,3));
+  const sparkMat = new THREE.PointsMaterial({size:.2, map:glowTex, color:HEX.coral, transparent:true, opacity:.9, blending:THREE.AdditiveBlending, depthWrite:false});
+  const sparks = new THREE.Points(sparkGeo, sparkMat); wall.add(sparks);
+  let wallOp = 0;
+
+  /* per-slide targets */
+  const CAM = [
+    [0,0,12, 0,0,0], [0,0,12, 0,0,0], [0,0,12, 0,0,0],
+    [-2,1.4,13, -1,0,-4], [0,0.5,12.5, 0,-0.4,-2], [2.5,-0.8,12, 2.5,0,-3],
+    [0,3.2,11, 0,-1.5,-4], [0,1.2,12.5, 0,-.6,-6], [-2.5,0.5,13, 0,0,-6], [0,0,12, 0,0,0]
+  ];
+  const NODE_T = [
+    [[1.9,-2.25,0,1],[4.9,-1.75,0,1]],
+    [[3,-7,-2,.01],[3,-7,-2,.01]],
+    [[-4.0,-1.38,0,.72],[1.4,-1.38,0,.72]],
+    [[-6,-6,-8,.01],[6,-6,-8,.01]],
+    [[-6.2,-3.0,-3,1.3],[6.2,-3.0,-3,1.3]],
+    [[2,-7,-6,.01],[8,-7,-6,.01]],
+    [[-3,-7,-8,.01],[3,-7,-8,.01]],
+    [[-9.5,-7.6,-22,.9],[9.5,-7.6,-22,.9]],
+    [[-3.2,-3.4,-10,1.5],[3.2,-3.4,-10,1.5]],
+    [[-4.6,-4.1,-13,1.7],[4.6,-4.1,-13,1.7]]
+  ];
+  const CABLE_OP = [1, 0, 1, 0, 1, 0, 0, .3, .45, .4];
+  const camPos = new THREE.Vector3(0,0,12), camLook = new THREE.Vector3();
+  const tPos = new THREE.Vector3(), tLook = new THREE.Vector3();
+  const off = new THREE.Vector3(), sph = new THREE.Spherical();
+  const v = new THREE.Vector3(), a = new THREE.Vector3(), b = new THREE.Vector3(), cvec = new THREE.Vector3();
+  const tmpC = new THREE.Color(), gC = new THREE.Color();
+
+  function unitCol(i, k){ return i===0 ? HEX.emb : (i===NU-1 ? HEX.head : (i<=k ? HEX.c0 : HEX.c1)); }
+
+  function stackTargets(i, k, x0, y0, x1, y1, z, sp, s, o, t, sway){
+    const st0 = i<=k;
+    const idx = st0 ? i : i-k-1;
+    const x = st0 ? x0 : x1, yb = st0 ? y0 : y1;
+    const u = U[i];
+    u.tp.set(x, yb + idx*sp + Math.sin(t*1.1 + i*.35)*.025, z);
+    u.ts = s; u.to = o;
+    u.tr.set(.4, (st0? .28 : -.28) + sway*Math.sin(t*.45 + i*.06), 0);
+    u.tcol.setHex(unitCol(i, k));
+  }
+
+  function targets(t){
+    const s = cur;
+    for (let i=0;i<NU;i++){
+      const u = U[i];
+      if (s===0){
+        stackTargets(i, HERO_K, 1.9, -1.45, 4.9, -0.95, 0, .165, 1, .85, t, .35);
+      } else if (s===2){
+        stackTargets(i, K, -4.0, -.7, 1.4, -.7, 0, .09, .9, .92, t, .1);
+      } else if (s===9){
+        stackTargets(i, HERO_K, -4.6, -3.0, 4.6, -3.0, -13, .3, 1.7, .22, t, .4);
+      } else if (s===8){
+        stackTargets(i, HERO_K, -3.2, -2.6, 3.2, -2.6, -10, .26, 1.4, .28, t, .5);
+      } else if (s===7){
+        stackTargets(i, HERO_K, -9.5, -6.6, 9.5, -6.6, -22, .5, 1.4, .1, t, .25);
+      } else if (s===1){
+        u.tp.set(-14 + i*.9, 7, -18); u.ts = .4; u.to = 0; u.tr.set(0,0,0); u.tcol.setHex(unitCol(i, HERO_K));
+      } else if (s===3){
+        const ang = i/NU*Math.PI*2 + t*.12;
+        u.tp.set(Math.cos(ang)*8.5, Math.sin(ang*2+t*.3)*.6 + .4, -10 + Math.sin(ang)*5);
+        u.ts = 1.1; u.to = .32; u.tr.set(.35, -ang, 0); u.tcol.setHex(i%2 ? HEX.c1 : HEX.c0);
+      } else if (s===4){
+        const f = ((i/NU) + t*vis.wireSpeed*.18) % 1;
+        curve.getPoint(f, v);
+        u.tp.copy(v); u.ts = .32; u.to = Math.sin(f*Math.PI)*.95;
+        u.tr.set(t*1.5 + i, t + i*.5, 0);
+        tmpC.setHex(HEX.c0).lerp(gC.setHex(HEX.c1), f); u.tcol.copy(tmpC);
+        if (f < .03) u.pos.copy(v);
+      } else if (s===5){
+        const ang = i*.42 + t*.35;
+        u.tp.set(7 + Math.cos(ang)*2.6, -4.2 + i*.29, -9 + Math.sin(ang)*2.6);
+        u.ts = .85; u.to = .42; u.tr.set(0, -ang, 0);
+        tmpC.setHex(HEX.c0).lerp(gC.setHex(HEX.c1), i/NU); u.tcol.copy(tmpC);
+      } else if (s===6){
+        const col = i%6, row = (i/6)|0;
+        u.tp.set((col-2.5)*2.7, -4.4 + .45*Math.sin(t*1.2 + col*.7 + row*.9), -6 - row*2.3);
+        u.ts = 1; u.to = .38; u.tr.set(0, 0, 0);
+        u.tcol.setHex((col+row)%3===0 ? HEX.em : ((col+row)%3===1 ? HEX.c0 : HEX.c1));
+      }
+    }
+  }
+
+  function resize(){
+    renderer.setSize(fit.vw, fit.vh, false);
+    camera.aspect = 16/9;
+    camera.setViewOffset(fit.w, fit.h, -fit.l, -fit.t, fit.vw, fit.vh);
+    camera.updateProjectionMatrix();
+  }
+
+  function enter(n){
+    if (n===1){ tubes.forEach(function(T){ T.h = 0; }); }
+  }
+
+  function update(dt, t){
+    const k = 1 - Math.exp(-dt*3.2);
+    const kc = 1 - Math.exp(-dt*2.2);
+    const kf = 1 - Math.exp(-dt*9);
+
+    /* camera */
+    const C = CAM[cur] || CAM[0];
+    tPos.set(C[0],C[1],C[2]); tLook.set(C[3],C[4],C[5]);
+    camPos.lerp(tPos, kc); camLook.lerp(tLook, kc);
+    if (!orbit.on && !orbit.drag){ orbit.yaw += (0-orbit.yaw)*kc; orbit.pitch += (0-orbit.pitch)*kc; }
+    mouse.sx += (mouse.x - mouse.sx)*k; mouse.sy += (mouse.y - mouse.sy)*k;
+    off.copy(camPos).sub(camLook);
+    sph.setFromVector3(off);
+    sph.theta += orbit.yaw + mouse.sx*.035;
+    sph.phi = Math.min(Math.PI-.15, Math.max(.15, sph.phi - orbit.pitch + mouse.sy*.025));
+    off.setFromSpherical(sph);
+    camera.position.copy(camLook).add(off);
+    camera.lookAt(camLook);
+
+    stars.rotation.y = t*.008; stars.rotation.x = Math.sin(t*.05)*.03;
+    auras.forEach(function(A, i){
+      A.s.position.set(A.base.x + Math.sin(t*.07 + i*1.7)*4, A.base.y + Math.cos(t*.09 + i)*2.5, A.base.z);
+      let op = .2;
+      if (i===3) op = cur===1 ? .55 : .1;
+      if (i===2 && (cur===6 || cur===1)) op = .32;
+      A.op += (op - A.op)*k;
+      A.s.material.opacity = A.op;
+    });
+
+    /* nodes */
+    const nt = NODE_T[cur] || NODE_T[0];
+    nodes.forEach(function(n, j){
+      const T = nt[j];
+      n.tp.set(T[0],T[1],T[2]); n.ts = T[3];
+      n.pos.lerp(n.tp, k); n.sc += (n.ts - n.sc)*k;
+      n.g.position.copy(n.pos); n.g.position.y += Math.sin(t*1.3 + j*2)*.05;
+      n.g.scale.setScalar(Math.max(.001, n.sc));
+      n.g.visible = n.sc > .03;
+      n.crystal.rotation.y = t*.6 + j; n.crystal.rotation.x = Math.sin(t*.4 + j)*.2;
+      n.ring.rotation.z = t*.4; n.ring2.rotation.z = -t*.25;
+      const ng = vis.nodeGlow[j];
+      n.cm.emissiveIntensity = .55 + ng*2.2 + Math.sin(t*2 + j)*.15;
+      n.halo.scale.setScalar(2.2 + ng*1.6 + Math.sin(t*2 + j)*.15);
+      n.halo.material.opacity = .55 + ng*.45;
+    });
+
+    /* cable curve */
+    const cTarget = CABLE_OP[cur] || 0;
+    cableOp += (cTarget - cableOp)*k;
+    if (cur===0 || cur===2 || cur===7 || cur===8 || cur===9){
+      const kk = (cur===2) ? K : HERO_K;
+      const ua = U[kk], ub = U[kk+1];
+      a.copy(ua.pos); a.x += 1.15*ua.sc; b.copy(ub.pos); b.x -= 1.15*ub.sc;
+      cvec.copy(a).add(b).multiplyScalar(.5); cvec.y = Math.max(a.y,b.y) + (cur===2 ? 1.35 : 1.2); cvec.z += .5;
+    } else {
+      a.copy(nodes[0].pos); b.copy(nodes[1].pos);
+      cvec.copy(a).add(b).multiplyScalar(.5); cvec.y += 2.6;
+    }
+    curve.v0.lerp(a, kf); curve.v2.lerp(b, kf); curve.v1.lerp(cvec, kf);
+    for (let i=0;i<CP;i++){ curve.getPoint(i/(CP-1), v); cpos[i*3]=v.x; cpos[i*3+1]=v.y+Math.sin(t*3+i*.25)*.012; cpos[i*3+2]=v.z; }
+    cGeo.attributes.position.needsUpdate = true;
+    cPts.material.opacity = cableOp*.75; cLine.material.opacity = cableOp*.55;
+    cPts.visible = cLine.visible = cableOp > .01;
+
+    /* flow particles */
+    const busy = cur===2 && (pipe.mode || vis.pkt.active);
+    const fsp = cur===4 ? vis.wireSpeed*.5 : .28;
+    for (let i=0;i<FP;i++){
+      const fwd = i < FP*.62;
+      fu[i] = (fu[i] + dt*fsp*(fwd?1:-1)*(.7+((i*37)%10)/20) + 1) % 1;
+      curve.getPoint(fu[i], v);
+      fpos[i*3]=v.x; fpos[i*3+1]=v.y; fpos[i*3+2]=v.z;
+    }
+    fGeo.attributes.position.needsUpdate = true;
+    fMat.opacity = cableOp*(busy ? .18 : .85);
+    flow.visible = cableOp > .01;
+
+    /* packet */
+    let pActive = false, pp = 0, pdir = 'f';
+    if (cur===2 && vis.pkt.active){ pActive = true; pp = vis.pkt.p; pdir = vis.pkt.dir; }
+    else if (cur===0 || cur===7){ const c = t*(cur===7 ? .22 : .38); pp = c % 1; pdir = (Math.floor(c)%2) ? 'b' : 'f'; pActive = true; }
+    pkt.visible = pActive && cableOp > .2;
+    const pcol = pdir==='f' ? HEX.c0 : HEX.amb;
+    if (pkt.visible){
+      const pu = pdir==='f' ? pp : 1-pp;
+      curve.getPoint(pu, v); pkt.position.copy(v);
+      pktCore.rotation.set(t*2, t*3, 0);
+      pktGlow.material.color.setHex(pcol); pktGlow.scale.setScalar(2.1 + Math.sin(t*12)*.2);
+      pktCore.material.color.setHex(pdir==='f' ? 0xe0f2fe : 0xfef3c7);
+    }
+    trail.forEach(function(s, i){
+      s.visible = pkt.visible;
+      if (!s.visible) return;
+      let pu = pdir==='f' ? pp - (i+1)*.018 : 1-pp + (i+1)*.018;
+      pu = Math.max(0, Math.min(1, pu));
+      curve.getPoint(pu, v); s.position.copy(v);
+      s.material.color.setHex(i%2 && pdir==='b' ? HEX.mag : pcol);
+    });
+
+    /* slabs */
+    if (cur===0 || cur===7){
+      const ph = (t*(cur===7 ? 6 : 9)) % (NU+16);
+      for (let i=0;i<NU;i++){
+        const g = Math.max(0, 1 - Math.abs(ph - i)/2.2)*.85;
+        if (g > vis.glow[i]){ vis.glow[i] = g; vis.glowCol[i] = i<=HERO_K ? 0xbae6fd : 0xddd6fe; }
+      }
+    }
+    targets(t);
+    const ku = cur===4 ? kf : k;
+    for (let i=0;i<NU;i++){
+      const u = U[i];
+      u.pos.lerp(u.tp, ku); u.sc += (u.ts-u.sc)*ku; u.op += (u.to-u.op)*k;
+      u.rot.lerp(u.tr, k); u.col.lerp(u.tcol, k);
+      const m = u.mesh;
+      m.visible = u.op > .01;
+      if (!m.visible) continue;
+      m.position.copy(u.pos); m.scale.setScalar(Math.max(.001, u.sc));
+      m.rotation.set(u.rot.x, u.rot.y, u.rot.z);
+      const g = vis.glow[i];
+      gC.setHex(vis.glowCol[i]);
+      u.mat.color.copy(u.col);
+      u.mat.emissive.copy(u.col).lerp(gC, g);
+      u.mat.emissiveIntensity = .22 + g*1.9;
+      u.mat.opacity = u.op*(.40 + .5*g);
+      u.emat.color.copy(u.col).lerp(gC, g);
+      u.emat.opacity = Math.min(1, u.op*(.6 + .4*g));
+    }
+
+    /* wall */
+    wallOp += ((cur===1 ? 1 : 0) - wallOp)*k;
+    wall.visible = wallOp > .01;
+    if (wall.visible){
+      const kw = 1 - Math.exp(-dt*1.9);
+      tubes.forEach(function(T){
+        if (cur===1) T.h += (T.th - T.h)*kw;
+        const h = Math.max(.001, T.h);
+        T.fill.scale.y = h; T.fill.position.y = WALL_BASE + h/2;
+        T.cap.position.y = WALL_BASE + h;
+        const over = T===bigT && T.h > TUBE_H;
+        const pulse = over ? (.5 + .5*Math.sin(t*7)) : 0;
+        T.fm.opacity = wallOp*.62; T.tm.opacity = wallOp*(over ? .2 + pulse*.12 : .13);
+        T.fm.emissiveIntensity = .6 + pulse*1.4;
+        T.rmTop.opacity = wallOp*(over ? .6 + pulse*.4 : .75);
+        T.cap.material.opacity = wallOp*(.6 + pulse*.4);
+        T.cap.scale.setScalar(2 + pulse*1.4);
+      });
+      const over = bigT.h > TUBE_H;
+      sparks.visible = over;
+      if (over){
+        for (let i=0;i<sparkN;i++){
+          const sd = sparkSeed[i], ph = (t*.6 + sd) % 1, ang = sd*40 + t*.5;
+          const rr = .62 + ph*.9;
+          sparkPos[i*3] = bigT.x + Math.cos(ang)*rr; sparkPos[i*3+1] = WALL_BASE + TUBE_H + ph*1.4 + (bigT.h-TUBE_H)*.4; sparkPos[i*3+2] = Math.sin(ang)*rr*.6;
+        }
+        sparkGeo.attributes.position.needsUpdate = true;
+        sparkMat.opacity = wallOp*.9;
+      }
+    }
+
+    renderer.render(scene, camera);
+  }
+
+  /* projection helper for HTML labels */
+  function project(vec, out){
+    v.copy(vec).project(camera);
+    const vx = (v.x + 1)/2*fit.vw, vy = (1 - v.y)/2*fit.vh;
+    out.x = (vx - fit.l)/fit.s; out.y = (vy - fit.t)/fit.s; out.z = v.z;
+    return out;
+  }
+
+  resize();
+  return {resize:resize, update:update, enter:enter, project:project, U:U, nodes:nodes, curve:curve, tubes:tubes, bigT:bigT, h0T:h0T, h1T:h1T, WALL_BASE:WALL_BASE, TUBE_H:TUBE_H, pkt:pkt, V3:THREE.Vector3};
+}
+
+/* =========================================================
+   HTML labels anchored to 3D
+   ========================================================= */
+const labelLayer = document.getElementById('labels');
+const labels = [];
+function addLabel(html, cls, slidesOn, getPos, cond){
+  const el = document.createElement('div');
+  el.className = 'lbl ' + (cls||''); el.innerHTML = html;
+  labelLayer.appendChild(el);
+  const L = {el:el, slides:slidesOn, getPos:getPos, cond:cond, on:false};
+  labels.push(L); return L;
+}
+let pktLabel = null;
+function pktLabelText(dir){
+  if (!pktLabel) return;
+  pktLabel.el.className = 'lbl ' + (dir==='f' ? 'cy' : 'am') + (pktLabel.on ? ' on' : '');
+  pktLabel.el.innerHTML = dir==='f' ? '<span class="m">H_K ∈ ℝ<sup>B×T×D</sup></span> · fp16 · <b class="m">2.62 MB</b>' : '<span class="m">∂L/∂H_K</span> · fp16 · <b class="m">2.62 MB</b>';
+}
+function setupLabels(){
+  if (!gl) return;
+  const V = gl.V3, P = new V();
+  const U = gl.U, nodes = gl.nodes;
+  // hero
+  addLabel('Mac M5 · MLX', 'cy big', [0], function(o){ return o.copy(nodes[0].pos).add(P.set(0,-.95,0)); });
+  addLabel('Mac / T4 · CUDA', 'vi big', [0], function(o){ return o.copy(nodes[1].pos).add(P.set(0,-.95,0)); });
+  addLabel('Stage 0 · capas 0..K-1', 'ghost', [0], function(o){ return o.copy(U[HERO_K].pos).add(P.set(0,.5,0)); });
+  addLabel('Stage 1 · capas K..N-1', 'ghost', [0], function(o){ return o.copy(U[NU-1].pos).add(P.set(0,.5,0)); });
+  addLabel('<span class="m">H_K</span> ⇄ <span class="m">∂L/∂H_K</span>', 'em', [0], function(o){ gl.curve.getPoint(.5, o); return o.add(P.set(0,.5,0)); });
+  // wall
+  addLabel('<b class="m">15.74 GiB</b> / 12 GiB → <b style="color:#fb7185">OOM</b>', 'co big', [1], function(o){ return o.set(gl.bigT.x, gl.WALL_BASE + Math.max(gl.bigT.h, gl.TUBE_H) + .75, 0); });
+  addLabel('<span class="m">7.97 GiB</span>', 'em', [1], function(o){ return o.set(gl.h0T.x, gl.WALL_BASE + gl.h0T.h + .45, 0); });
+  addLabel('<span class="m">8.33 GiB</span>', 'cy', [1], function(o){ return o.set(gl.h1T.x, gl.WALL_BASE + gl.h1T.h + .45, 0); });
+  addLabel('1 nodo', 'ghost', [1], function(o){ return o.set(gl.bigT.x, gl.WALL_BASE - .45, 0); });
+  addLabel('Nodo 0', 'ghost', [1], function(o){ return o.set(gl.h0T.x, gl.WALL_BASE - .45, 0); });
+  addLabel('Nodo 1', 'ghost', [1], function(o){ return o.set(gl.h1T.x, gl.WALL_BASE - .45, 0); });
+  addLabel('<span class="m">— 12 GiB</span>', 'ghost', [1], function(o){ return o.set(gl.bigT.x + 1.15, gl.WALL_BASE + gl.TUBE_H, 0); });
+  addLabel('split en K →', 'ghost', [1], function(o){ return o.set((gl.bigT.x + gl.h0T.x)/2 + .1, gl.WALL_BASE + 1.1, 0); });
+  addLabel('<span class="m">Qwen2.5-7B · bf16</span> · presupuesto calculado', 'ghost', [1], function(o){ return o.set((gl.bigT.x + gl.h1T.x)/2, gl.WALL_BASE - 1.05, 0); });
+  // pipeline
+  addLabel('Node 0 · Mac M5 · MLX', 'cy', [2], function(o){ return o.copy(nodes[0].pos).add(P.set(0,-.62,0)); });
+  addLabel('Node 1 · Mac / T4 · CUDA', 'vi', [2], function(o){ return o.copy(nodes[1].pos).add(P.set(0,-.62,0)); });
+  pktLabel = addLabel('', 'cy', [2], function(o){ return o.copy(gl.pkt.position).add(P.set(0,.6,0)); }, function(){ return vis.pkt.active; });
+  pktLabelText('f');
+  addLabel('<span class="m">L = CE(·, Y)</span>', 'am big', [2], function(o){ return o.copy(U[NU-1].pos).add(P.set(2.0,0,0)); }, function(){ return vis.lossOn; });
+  addLabel('AdamW ↻ LoRA A₀,B₀', 'em', [2], function(o){ return o.copy(U[K].pos).add(P.set(0,.42,0)); }, function(){ return performance.now() < vis.updUntil[0]; });
+  addLabel('AdamW ↻ LoRA A₁,B₁', 'em', [2], function(o){ return o.copy(U[NU-1].pos).add(P.set(0,.42,0)); }, function(){ return performance.now() < vis.updUntil[1]; });
+}
+const lp = {x:0,y:0,z:0};
+function updateLabels(){
+  if (!gl) return;
+  for (let i=0;i<labels.length;i++){
+    const L = labels[i];
+    const on = L.slides.indexOf(cur) >= 0 && (!L.cond || L.cond());
+    if (on){
+      const p = L.getPos(new gl.V3());
+      gl.project(p, lp);
+      L.el.style.transform = 'translate(' + lp.x.toFixed(1) + 'px,' + lp.y.toFixed(1) + 'px) translate(-50%,-50%)';
+    }
+    if (on !== L.on){ L.on = on; L.el.classList.toggle('on', on); }
+  }
+}
+
+/* =========================================================
+   Navigation
+   ========================================================= */
+const dotsEl = document.getElementById('dots'), counter = document.getElementById('counter');
+slides.forEach(function(s, i){
+  const d = document.createElement('button');
+  d.title = (i+1) + ' · ' + (s.dataset.title || '');
+  d.setAttribute('aria-label', 'Slide ' + (i+1));
+  d.addEventListener('click', function(){ go(i); });
+  dotsEl.appendChild(d);
+});
+function go(n){
+  n = Math.max(0, Math.min(TOTAL-1, n|0));
+  if (n === cur) return;
+  const prev = cur; cur = n;
+  slides.forEach(function(s, i){ s.classList.toggle('active', i===n); s.setAttribute('aria-hidden', i===n ? 'false' : 'true'); });
+  Array.from(dotsEl.children).forEach(function(d, i){ d.classList.toggle('on', i===n); });
+  counter.textContent = (n+1) + ' / ' + TOTAL;
+  document.getElementById('prevBtn').disabled = n===0;
+  document.getElementById('nextBtn').disabled = n===TOTAL-1;
+  try { history.replaceState(null, '', '#' + (n+1)); } catch(e) {}
+  if (prev === 2) cancelPipe();
+  if (gl) gl.enter(n);
+  animateMem(n===5);
+  if (n===6) setTimeout(function(){ if (cur===6) animateDB(true); }, 350); else animateDB(false);
+  if (n===4){ wire.p = 0; wire.pause = 200; }
+  if (n===7) setTimeout(function(){ if (cur===7) animateLive(true); }, 300); else animateLive(false);
+}
+function next(){ go(cur+1); }
+function prev(){ go(cur-1); }
+window.deck = {
+  go: function(n){ go((parseInt(n,10)||1) - 1); },   // 1-based, matches #hash
+  next: next, prev: prev,
+  get index(){ return cur+1; }, total: TOTAL
+};
+document.getElementById('prevBtn').addEventListener('click', prev);
+document.getElementById('nextBtn').addEventListener('click', next);
+
+function toggleFS(){
+  try {
+    if (!document.fullscreenElement){
+      const r = document.documentElement.requestFullscreen && document.documentElement.requestFullscreen();
+      if (r && r.catch) r.catch(function(){});
+    } else {
+      const r = document.exitFullscreen && document.exitFullscreen();
+      if (r && r.catch) r.catch(function(){});
+    }
+  } catch(e) {}
+}
+document.getElementById('fsBtn').addEventListener('click', toggleFS);
+const orbitBtn = document.getElementById('orbitBtn');
+function toggleOrbit(){
+  if (!gl) return;
+  orbit.on = !orbit.on;
+  orbitBtn.setAttribute('aria-pressed', String(orbit.on));
+  document.body.classList.toggle('orbit', orbit.on);
+}
+orbitBtn.addEventListener('click', toggleOrbit);
+
+document.addEventListener('click', function(e){
+  const b = e.target && e.target.closest ? e.target.closest('button') : null;
+  if (b) b.blur();
+});
+
+window.addEventListener('keydown', function(e){
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const tg = e.target;
+  const isRange = tg && tg.tagName === 'INPUT';
+  const k = e.key;
+  if (isRange && (k==='ArrowLeft' || k==='ArrowRight' || k==='ArrowUp' || k==='ArrowDown' || k==='PageUp' || k==='PageDown')) return;
+  if (k==='ArrowRight' || k===' ' || k==='PageDown' || k==='Spacebar'){ e.preventDefault(); next(); }
+  else if (k==='ArrowLeft' || k==='PageUp'){ e.preventDefault(); prev(); }
+  else if (k==='Home'){ e.preventDefault(); go(0); }
+  else if (k==='End'){ e.preventDefault(); go(TOTAL-1); }
+  else if (/^[0-9]$/.test(k)){ const n = k==='0' ? 9 : parseInt(k,10)-1; if (n < TOTAL) go(n); }
+  else if (k==='f' || k==='F'){ toggleFS(); }
+  else if (k==='o' || k==='O'){ toggleOrbit(); }
+});
+window.addEventListener('hashchange', function(){
+  const n = parseInt((location.hash||'').replace('#',''), 10);
+  if (n >= 1 && n <= TOTAL) go(n-1);
+});
+
+/* pointer: parallax, sheen, orbit drag */
+window.addEventListener('pointermove', function(e){
+  mouse.x = (e.clientX / window.innerWidth)*2 - 1;
+  mouse.y = (e.clientY / window.innerHeight)*2 - 1;
+  const g = e.target && e.target.closest ? e.target.closest('.glass') : null;
+  if (g){
+    const r = g.getBoundingClientRect();
+    g.style.setProperty('--mx', ((e.clientX - r.left)/r.width*100).toFixed(1) + '%');
+    g.style.setProperty('--my', ((e.clientY - r.top)/r.height*100).toFixed(1) + '%');
+  }
+  if (orbit.drag){
+    const dx = e.clientX - orbit.lx, dy = e.clientY - orbit.ly;
+    orbit.lx = e.clientX; orbit.ly = e.clientY;
+    orbit.yaw -= dx*.006;
+    orbit.pitch = Math.max(-1.0, Math.min(1.0, orbit.pitch + dy*.004));
+  }
+}, {passive:true});
+window.addEventListener('pointerdown', function(e){
+  if (!orbit.on) return;
+  if (e.target && e.target.closest && e.target.closest('button,input,a,#dock,.ctrl,.links')) return;
+  orbit.drag = true; orbit.lx = e.clientX; orbit.ly = e.clientY;
+  document.body.classList.add('dragging');
+});
+function endDrag(){ orbit.drag = false; document.body.classList.remove('dragging'); }
+window.addEventListener('pointerup', endDrag);
+window.addEventListener('pointercancel', endDrag);
+window.addEventListener('blur', endDrag);
+
+/* =========================================================
+   Boot + main loop
+   ========================================================= */
+try { gl = createGL(); } catch(e){ gl = null; }
+if (!gl){
+  document.body.classList.add('no3d');
+  orbitBtn.disabled = true; orbitBtn.title = '3D no disponible';
+}
+renderTex();
+layout();
+setupLabels();
+window.addEventListener('resize', layout);
+
+const h0 = parseInt((location.hash||'').replace('#',''), 10);
+go((h0 >= 1 && h0 <= TOTAL) ? h0-1 : 0);
+
+let last = performance.now(), T0 = last;
+function frame(now){
+  const dt = Math.min(.05, Math.max(0, (now - last)/1000)); last = now;
+  const t = (now - T0)/1000;
+  const dec = Math.exp(-dt*2.4);
+  for (let i=0;i<NU;i++) vis.glow[i] *= dec;
+  vis.nodeGlow[0] *= Math.exp(-dt*2); vis.nodeGlow[1] *= Math.exp(-dt*2);
+  wireTick(dt);
+  if (gl){
+    try { gl.update(dt, t); updateLabels(); }
+    catch(e){ gl = null; document.body.classList.add('no3d'); }
+  }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

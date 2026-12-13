@@ -1,0 +1,243 @@
+{
+ "gemma_slice_fp16": {
+  "name": "gemma31b_slice_L49-59_realhead_fp16",
+  "fla": null,
+  "build": {
+   "download_GB": 9.12,
+   "download_s": 40,
+   "shards": [
+    "model-00001-of-00004.safetensors",
+    "model-00004-of-00004.safetensors"
+   ]
+  },
+  "compute_dtype": "torch.float16",
+  "load_s": 15.9,
+  "weights_GiB": 5.21,
+  "weights_GiB_per_gpu": [
+   5.21,
+   0.0
+  ],
+  "linear4bit_modules": 75,
+  "lora_targets": [
+   "q_proj",
+   "k_proj",
+   "v_proj",
+   "o_proj"
+  ],
+  "lora_params_M": 8.27,
+  "scale_1.0": {
+   "loss0": NaN,
+   "hgrad_absmax": NaN,
+   "hgrad_norm": NaN,
+   "finite_all_steps": false,
+   "loss_last": NaN,
+   "ms_steps": [
+    1917,
+    488,
+    492
+   ],
+   "ms_median_excl_first": 490
+  },
+  "scale_50.0": {
+   "loss0": NaN,
+   "hgrad_absmax": NaN,
+   "hgrad_norm": NaN,
+   "finite_all_steps": false,
+   "loss_last": NaN,
+   "ms_steps": [
+    493,
+    491,
+    494
+   ],
+   "ms_median_excl_first": 493
+  },
+  "peak_GiB": 6.48,
+  "peak_GiB_per_gpu": [
+   6.48,
+   0.0
+  ],
+  "status": "ok"
+ },
+ "gemma_slice_bf16": {
+  "name": "gemma31b_slice_L49-59_realhead_bf16",
+  "fla": null,
+  "compute_dtype": "torch.bfloat16",
+  "load_s": 2.5,
+  "weights_GiB": 5.21,
+  "weights_GiB_per_gpu": [
+   5.21,
+   0.0
+  ],
+  "linear4bit_modules": 75,
+  "lora_targets": [
+   "q_proj",
+   "k_proj",
+   "v_proj",
+   "o_proj"
+  ],
+  "lora_params_M": 8.27,
+  "scale_1.0": {
+   "loss0": 27.3703,
+   "hgrad_absmax": 0.036376953125,
+   "hgrad_norm": 0.8993819355964661,
+   "finite_all_steps": true,
+   "loss_last": 27.4993,
+   "ms_steps": [
+    1972,
+    1536,
+    1532
+   ],
+   "ms_median_excl_first": 1534
+  },
+  "scale_50.0": {
+   "loss0": 40.7097,
+   "hgrad_absmax": 0.0027618408203125,
+   "hgrad_norm": 0.03756902739405632,
+   "finite_all_steps": true,
+   "loss_last": 38.0184,
+   "ms_steps": [
+    1554,
+    1560,
+    1559
+   ],
+   "ms_median_excl_first": 1559
+  },
+  "peak_GiB": 6.5,
+  "peak_GiB_per_gpu": [
+   6.5,
+   0.0
+  ],
+  "status": "ok"
+ },
+ "qwen_half_1gpu_gc": {
+  "name": "qwen27b_STAGE1_L32-63_1xT4_gradckpt",
+  "fla": null,
+  "build": {
+   "download_GB": 27.75,
+   "download_s": 120,
+   "shards": [
+    "model-00010-of-00018.safetensors",
+    "model-00011-of-00018.safetensors",
+    "model-00012-of-00018.safetensors",
+    "model-00013-of-00018.safetensors",
+    "model-00014-of-00018.safetensors",
+    "model-00015-of-00018.safetensors",
+    "model-00016-of-00018.safetensors",
+    "model-00017-of-00018.safetensors",
+    "model-00018-of-00018.safetensors"
+   ]
+  },
+  "compute_dtype": "torch.float16",
+  "load_s": 106.8,
+  "weights_GiB": 10.59,
+  "weights_GiB_per_gpu": [
+   10.59,
+   0.0
+  ],
+  "grad_ckpt": true,
+  "linear4bit_modules": 248,
+  "lora_targets": [
+   "q_proj",
+   "k_proj",
+   "v_proj",
+   "o_proj",
+   "in_proj_qkv",
+   "out_proj"
+  ],
+  "lora_params_M": 15.47,
+  "status": "FAIL OutOfMemoryError('CUDA out of memory. Tried to allocate 170.00 MiB. GPU 0 has a total capacity of 14.56 GiB of which 154.81 MiB is free. Including non-PyTorch memory, this process has 14.41 GiB memory in use. Of the allocated memory 14.15 GiB is allocated by PyTorch, and 133.91 MiB is reserved by PyTorch but unallocated. If reserved but unallocated memory is large try setting PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True to avoid fragmentation.  See documentation for Memory Management  (https://docs.pytorch.org/docs/stable/notes/cuda.html#optimizing-memory-usage-with-pytorch-cuda-alloc-conf",
+  "peak_GiB": 14.3
+ },
+ "qwen_half_2gpu": {
+  "name": "qwen27b_STAGE1_L32-63_2xT4",
+  "fla": null,
+  "compute_dtype": "torch.float16",
+  "load_s": 94.8,
+  "weights_GiB": 4.93,
+  "weights_GiB_per_gpu": [
+   4.93,
+   5.66
+  ],
+  "device_map_counts": {
+   "0": 15,
+   "1": 21
+  },
+  "linear4bit_modules": 248,
+  "lora_targets": [
+   "q_proj",
+   "k_proj",
+   "v_proj",
+   "o_proj",
+   "in_proj_qkv",
+   "out_proj"
+  ],
+  "lora_params_M": 15.47,
+  "scale_1.0": {
+   "loss0": 16.6716,
+   "hgrad_absmax": 0.0687255859375,
+   "hgrad_norm": 6.389317989349365,
+   "finite_all_steps": true,
+   "loss_last": 15.6615,
+   "ms_steps": [
+    5079,
+    1319,
+    1319,
+    1320,
+    1318
+   ],
+   "ms_median_excl_first": 1319
+  },
+  "peak_GiB": 7.45,
+  "peak_GiB_per_gpu": [
+   7.45,
+   9.12
+  ],
+  "status": "ok"
+ },
+ "qwen_half_2gpu_T512": {
+  "name": "qwen27b_STAGE1_L32-63_2xT4_T512_gc",
+  "fla": null,
+  "compute_dtype": "torch.float16",
+  "load_s": 87.9,
+  "weights_GiB": 4.93,
+  "weights_GiB_per_gpu": [
+   4.93,
+   5.66
+  ],
+  "device_map_counts": {
+   "0": 15,
+   "1": 21
+  },
+  "grad_ckpt": true,
+  "linear4bit_modules": 248,
+  "lora_targets": [
+   "q_proj",
+   "k_proj",
+   "v_proj",
+   "o_proj",
+   "in_proj_qkv",
+   "out_proj"
+  ],
+  "lora_params_M": 15.47,
+  "scale_1.0": {
+   "loss0": 16.1889,
+   "hgrad_absmax": 0.035308837890625,
+   "hgrad_norm": 4.193436145782471,
+   "finite_all_steps": true,
+   "loss_last": 16.0556,
+   "ms_steps": [
+    6703,
+    2421,
+    2431,
+    2429
+   ],
+   "ms_median_excl_first": 2429
+  },
+  "peak_GiB": 9.77,
+  "peak_GiB_per_gpu": [
+   9.77,
+   12.52
+  ],
+  "status": "ok"
+ }
+}
