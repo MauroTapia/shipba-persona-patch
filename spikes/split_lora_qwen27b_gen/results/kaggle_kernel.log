@@ -1,0 +1,157 @@
+[{"stream_name":"stdout","time":1.383955205,"data":"[    0.2s] main: TEST_MODE=False OUT=/kaggle/working WORK=/tmp K=32\n"}
+,{"stream_name":"stdout","time":1.457288563,"data":"[    0.3s] 0, Tesla T4, 15360 MiB, 0 MiB\n"}
+,{"stream_name":"stdout","time":1.457313898,"data":"1, Tesla T4, 15360 MiB, 0 MiB\n"}
+,{"stream_name":"stdout","time":1.457318755,"data":"overlay         8.0T  5.6T  2.5T  70% /\n"}
+,{"stream_name":"stdout","time":1.457322668,"data":"Mem:              31           1          26           0           4          30\n"}
+,{"stream_name":"stdout","time":1.457326435,"data":"\n"}
+,{"stream_name":"stdout","time":10.806548539,"data":"[    9.7s] \n"}
+,{"stream_name":"stdout","time":45.147185973,"data":"S0| [   44.0s] env {'python': '3.13.16', 'torch': '2.11.0+cu130', 'transformers': '5.20.2', 'peft': '0.21.2', 'bitsandbytes': '0.51.0', 'gpu': 'Tesla T4'}\n"}
+,{"stream_name":"stdout","time":45.147464892,"data":"S1| [   44.0s] env {\"python\": \"3.13.16\", \"torch\": \"2.11.0+cu130\", \"transformers\": \"5.20.2\", \"peft\": \"0.21.2\", \"bitsandbytes\": \"0.51.0\", \"gpu\": \"Tesla T4\"}\n"}
+,{"stream_name":"stdout","time":45.377594835,"data":"S1| Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.\n"}
+,{"stream_name":"stdout","time":45.473965966,"data":"S0| Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.\n"}
+,{"stream_name":"stdout","time":45.608052863,"data":"S1| [   44.5s] build_slice stage1: layers 32..63 tensors=426 shards=9 (27.75 GB)\n"}
+,{"stream_name":"stdout","time":49.488511213,"data":"S0| [   48.3s] TRAIN EXAMPLE (train/reunion/6):\n"}
+,{"stream_name":"stdout","time":49.488606529,"data":"S0| Hoy es 2027-03-28 (domingo).\n"}
+,{"stream_name":"stdout","time":49.488796225,"data":"S0| Mensaje: Tomi quiere juntarse mañana en Palermo a las 2 de la tarde\n"}
+,{"stream_name":"stdout","time":49.488941651,"data":"S0| JSON: {\"intencion\": \"reunion\", \"persona\": \"Tomi\", \"fecha\": \"2027-03-29\", \"hora\": \"14:00\", \"lugar\": \"Palermo\", \"monto_ars\": null}\n"}
+,{"stream_name":"stdout","time":49.489016561,"data":"S0| \n"}
+,{"stream_name":"stdout","time":49.489098246,"data":"S0| [   48.3s] TRAIN EXAMPLE (train/recordatorio/2):\n"}
+,{"stream_name":"stdout","time":49.489250697,"data":"S0| Hoy es 2026-08-31 (lunes).\n"}
+,{"stream_name":"stdout","time":49.489364949,"data":"S0| Mensaje: avisame hoy tipo 9 y media de la noche que saque el turno del médico\n"}
+,{"stream_name":"stdout","time":49.489650822,"data":"S0| JSON: {\"intencion\": \"recordatorio\", \"persona\": null, \"fecha\": \"2026-08-31\", \"hora\": \"21:30\", \"lugar\": null, \"monto_ars\": null}\n"}
+,{"stream_name":"stdout","time":49.489858789,"data":"S0| \n"}
+,{"stream_name":"stdout","time":49.490005019,"data":"S0| [   48.3s] TRAIN EXAMPLE (train/compra/3):\n"}
+,{"stream_name":"stdout","time":49.490154256,"data":"S0| Hoy es 2027-09-23 (jueves).\n"}
+,{"stream_name":"stdout","time":49.490175787,"data":"S0| Mensaje: Meli me encargó la yerba, sale $8.000, lo compro el 5/10\n"}
+,{"stream_name":"stdout","time":49.490254027,"data":"S0| JSON: {\"intencion\": \"compra\", \"persona\": \"Meli\", \"fecha\": \"2027-10-05\", \"hora\": null, \"lugar\": null, \"monto_ars\": 8000}\n"}
+,{"stream_name":"stdout","time":49.490376051,"data":"S0| \n"}
+,{"stream_name":"stdout","time":49.490523335,"data":"S0| [   48.3s] HELD-OUT EXAMPLE (held/reunion/2):\n"}
+,{"stream_name":"stdout","time":49.490561223,"data":"S0| Hoy es 2026-03-23 (lunes).\n"}
+,{"stream_name":"stdout","time":49.490716135,"data":"S0| Mensaje: Lucía me pidió una reunión para el 25/4 a las 15\n"}
+,{"stream_name":"stdout","time":49.490889222,"data":"S0| JSON: {\"intencion\": \"reunion\", \"persona\": \"Lucía\", \"fecha\": \"2026-04-25\", \"hora\": \"15:00\", \"lugar\": null, \"monto_ars\": null}\n"}
+,{"stream_name":"stdout","time":49.490964394,"data":"S0| \n"}
+,{"stream_name":"stdout","time":49.491081519,"data":"S0| [   48.3s] HELD-OUT EXAMPLE (held/recordatorio/1):\n"}
+,{"stream_name":"stdout","time":49.491134807,"data":"S0| Hoy es 2027-08-08 (domingo).\n"}
+,{"stream_name":"stdout","time":49.491242194,"data":"S0| Mensaje: anotá que hoy hay que renovar el registro en el gimnasio de la esquina\n"}
+,{"stream_name":"stdout","time":49.491324008,"data":"S0| JSON: {\"intencion\": \"recordatorio\", \"persona\": null, \"fecha\": \"2027-08-08\", \"hora\": null, \"lugar\": \"el gimnasio de la esquina\", \"monto_ars\": null}\n"}
+,{"stream_name":"stdout","time":49.491364754,"data":"S0| \n"}
+,{"stream_name":"stdout","time":49.491424765,"data":"S0| [   48.3s] HELD-OUT EXAMPLE (held/compra/0):\n"}
+,{"stream_name":"stdout","time":49.491549689,"data":"S0| Hoy es 2027-10-09 (sábado).\n"}
+,{"stream_name":"stdout","time":49.491662858,"data":"S0| Mensaje: buenas, me quiero llevar una campera que está 51 lucas en el coworking, voy el 16 de octubre a las 4 menos cuarto de la tarde\n"}
+,{"stream_name":"stdout","time":49.491674164,"data":"S0| JSON: {\"intencion\": \"compra\", \"persona\": null, \"fecha\": \"2027-10-16\", \"hora\": \"15:45\", \"lugar\": \"el coworking\", \"monto_ars\": 51000}\n"}
+,{"stream_name":"stdout","time":49.491748825,"data":"S0| \n"}
+,{"stream_name":"stdout","time":49.491880845,"data":"S0| [   48.3s] data {'n_train': 80, 'n_held': 20, 'train_templates': 29, 'held_templates': 10, 'T_max': 123, 'T_mean': 100.6, 'target_tokens_mean': 55.4, 'intent_counts_train': {'reunion': 16, 'recordatorio': 16, 'compra': 16, 'viaje': 16, 'pago': 16}, 'intent_counts_held': {'reunion': 4, 'recordatorio': 4, 'compra': 4, 'viaje': 4, 'pago': 4}}\n"}
+,{"stream_name":"stdout","time":49.797229567,"data":"S0| [   48.7s] build_slice stage0: layers 0..31 tensors=425 shards=9 (27.82 GB)\n"}
+,{"stream_name":"stdout","time":67.131310001,"data":"S1| [   66.0s]   stage1 downloaded model-00010-of-00018.safetensors 3.98 GB in 22s (185 MB/s)\n"}
+,{"stream_name":"stdout","time":77.677722464,"data":"S0| [   76.5s]   stage0 downloaded model-00001-of-00018.safetensors 3.97 GB in 28s (142 MB/s)\n"}
+,{"stream_name":"stdout","time":126.155534756,"data":"S1| [  125.0s]   stage1 downloaded model-00011-of-00018.safetensors 2.11 GB in 19s (111 MB/s)\n"}
+,{"stream_name":"stdout","time":126.156688667,"data":"S0| [  125.0s]   stage0 downloaded model-00002-of-00018.safetensors 3.04 GB in 22s (139 MB/s)\n"}
+,{"stream_name":"stdout","time":171.79682158,"data":"S0| [  170.7s]   stage0 downloaded model-00003-of-00018.safetensors 2.54 GB in 26s (97 MB/s)\n"}
+,{"stream_name":"stdout","time":172.434218457,"data":"S1| [  171.3s]   stage1 downloaded model-00012-of-00018.safetensors 3.98 GB in 29s (136 MB/s)\n"}
+,{"stream_name":"stdout","time":246.146654816,"data":"S0| [  245.0s]   stage0 downloaded model-00004-of-00018.safetensors 3.99 GB in 36s (110 MB/s)\n"}
+,{"stream_name":"stdout","time":248.474814166,"data":"S1| [  247.3s]   stage1 downloaded model-00013-of-00018.safetensors 2.11 GB in 36s (59 MB/s)\n"}
+,{"stream_name":"stdout","time":274.733137816,"data":"S0| [  273.6s]   stage0 downloaded model-00005-of-00018.safetensors 2.10 GB in 14s (153 MB/s)\n"}
+,{"stream_name":"stdout","time":297.202670283,"data":"S1| [  296.0s]   stage1 downloaded model-00014-of-00018.safetensors 3.98 GB in 29s (138 MB/s)\n"}
+,{"stream_name":"stdout","time":339.579078563,"data":"S0| [  338.4s]   stage0 downloaded model-00006-of-00018.safetensors 3.98 GB in 47s (85 MB/s)\n"}
+,{"stream_name":"stdout","time":346.319590546,"data":"S1| [  345.2s]   stage1 downloaded model-00015-of-00018.safetensors 2.11 GB in 7s (311 MB/s)\n"}
+,{"stream_name":"stdout","time":398.522945591,"data":"S1| [  397.4s]   stage1 downloaded model-00016-of-00018.safetensors 3.98 GB in 37s (108 MB/s)\n"}
+,{"stream_name":"stdout","time":398.542416126,"data":"S0| [  397.4s]   stage0 downloaded model-00007-of-00018.safetensors 2.11 GB in 18s (118 MB/s)\n"}
+,{"stream_name":"stdout","time":460.663431772,"data":"S1| [  459.5s]   stage1 downloaded model-00017-of-00018.safetensors 2.11 GB in 38s (55 MB/s)\n"}
+,{"stream_name":"stdout","time":460.748392552,"data":"S0| [  459.6s]   stage0 downloaded model-00008-of-00018.safetensors 3.98 GB in 49s (82 MB/s)\n"}
+,{"stream_name":"stdout","time":500.349379033,"data":"S0| [  499.2s]   stage0 downloaded model-00009-of-00018.safetensors 2.11 GB in 28s (75 MB/s)\n"}
+,{"stream_name":"stdout","time":500.448888427,"data":"S1| [  499.3s]   stage1 downloaded model-00018-of-00018.safetensors 3.39 GB in 31s (109 MB/s)\n"}
+,{"stream_name":"stdout","time":513.245504402,"data":"S0| [  512.1s] slice built {'stage': 0, 'layers': [0, 31], 'download_GB': 27.818, 'download_s': 267.3, 'disk_wait_s': 0.0, 'build_s': 463.4, 'shards': 9}\n"}
+,{"stream_name":"stdout","time":521.308939757,"data":"S1| [  520.2s] slice_built {\"stage\": 1, \"layers\": [32, 63], \"download_GB\": 27.745, \"download_s\": 247.5, \"disk_wait_s\": 0.0, \"build_s\": 475.7, \"shards\": 9}\n"}
+,{"stream_name":"stdout","time":535.314833061,"data":"S1| [transformers] Model config: bos_token_id must be `None` or an integer within the vocabulary (between 0 and 7), got 248044. This may result in unexpected behavior.\n"}
+,{"stream_name":"stdout","time":535.314873105,"data":"S1| [transformers] Model config: eos_token_id must be `None` or an integer within the vocabulary (between 0 and 7), got 248044. This may result in unexpected behavior.\n"}
+,{"stream_name":"stdout","time":552.008290309,"data":"S0| [transformers] Model config: bos_token_id must be `None` or an integer within the vocabulary (between 0 and 7), got 248044. This may result in unexpected behavior.\n"}
+,{"stream_name":"stdout","time":552.008321602,"data":"S0| [transformers] Model config: eos_token_id must be `None` or an integer within the vocabulary (between 0 and 7), got 248044. This may result in unexpected behavior.\n"}
+,{"stream_name":"stdout","time":730.676979423,"data":"S1| [transformers] \u001b[1mQwen3_5TextModel LOAD REPORT\u001b[0m from: /tmp/slice1\n"}
+,{"stream_name":"stdout","time":730.677017751,"data":"S1| Key                 | Status  | \n"}
+,{"stream_name":"stdout","time":730.67702404,"data":"S1| --------------------+---------+-\n"}
+,{"stream_name":"stdout","time":730.677028987,"data":"S1| embed_tokens.weight | MISSING | \n"}
+,{"stream_name":"stdout","time":730.677033783,"data":"S1| \n"}
+,{"stream_name":"stdout","time":730.67703836,"data":"S1| Notes:\n"}
+,{"stream_name":"stdout","time":730.677043191,"data":"S1| - MISSING:\tthose params were newly initialized because missing from the checkpoint. Consider training on your downstream task.\n"}
+,{"stream_name":"stdout","time":732.542688007,"data":"S1| [transformers] `causal_conv1d_fn` is falling back to its reference PyTorch implementation because `causal_conv1d` is not installed. This is correct but much slower; install `causal_conv1d` for the optimized kernel.\n"}
+,{"stream_name":"stdout","time":738.203290411,"data":"S1| [transformers] `chunk_gated_delta_rule` is falling back to its reference PyTorch implementation because `flash-linear-attention` is not installed. This is correct but much slower; install `flash-linear-attention` for the optimized kernel.\n"}
+,{"stream_name":"stdout","time":740.101061364,"data":"S0| [transformers] \u001b[1mQwen3_5TextModel LOAD REPORT\u001b[0m from: /tmp/slice0\n"}
+,{"stream_name":"stdout","time":740.101102541,"data":"S0| Key                 | Status  | \n"}
+,{"stream_name":"stdout","time":740.101107737,"data":"S0| --------------------+---------+-\n"}
+,{"stream_name":"stdout","time":740.101111863,"data":"S0| norm.weight         | MISSING | \n"}
+,{"stream_name":"stdout","time":740.101115955,"data":"S0| embed_tokens.weight | MISSING | \n"}
+,{"stream_name":"stdout","time":740.101120032,"data":"S0| \n"}
+,{"stream_name":"stdout","time":740.101123949,"data":"S0| Notes:\n"}
+,{"stream_name":"stdout","time":740.101128077,"data":"S0| - MISSING:\tthose params were newly initialized because missing from the checkpoint. Consider training on your downstream task.\n"}
+,{"stream_name":"stdout","time":740.653179082,"data":"S0| [  739.5s] stage0 loaded {'load_s': 188.1, 'linear4bit': 248, 'lora_targets': ['q_proj', 'k_proj', 'v_proj', 'o_proj', 'in_proj_qkv', 'out_proj'], 'lora_params_M': 15.466, 'lora_tensors': 160, 'weights_GiB': 5.91, 'embed_on': 'cpu', 'embed_shape': [248320, 5120]}\n"}
+,{"stream_name":"stdout","time":740.991781854,"data":"S0| [transformers] `causal_conv1d_fn` is falling back to its reference PyTorch implementation because `causal_conv1d` is not installed. This is correct but much slower; install `causal_conv1d` for the optimized kernel.\n"}
+,{"stream_name":"stdout","time":741.549531072,"data":"S0| [transformers] `chunk_gated_delta_rule` is falling back to its reference PyTorch implementation because `flash-linear-attention` is not installed. This is correct but much slower; install `flash-linear-attention` for the optimized kernel.\n"}
+,{"stream_name":"stdout","time":741.752744947,"data":"S1| [  740.6s] model_ready {\"load_s\": 195.4, \"linear4bit\": 248, \"lora_targets\": [\"q_proj\", \"k_proj\", \"v_proj\", \"o_proj\", \"in_proj_qkv\", \"out_proj\"], \"lora_params_M\": 15.466, \"lora_tensors\": 160, \"weights_GiB\": 5.91, \"dryrun_T\": 160, \"dryrun_s\": 9.53, \"dryrun_finite\": false, \"dryrun_peak_GiB\": 8.652, \"lm_head_nf4\": false, \"vocab\": 248320, \"after_setup_alloc_GiB\": 8.297}\n"}
+,{"stream_name":"stdout","time":741.75546213,"data":"S1| [  740.6s] serving {\"port\": 8100}\n"}
+,{"stream_name":"stdout","time":743.145481779,"data":"S0| [  742.0s] stage1 ready {'ok': True, 'ready': True, 'split_k': 32, 'requests': 0, 'opt_steps': 0, 'skipped': 0, 'peak_GiB': 8.297, 'load_s': 195.4, 'linear4bit': 248, 'lora_targets': ['q_proj', 'k_proj', 'v_proj', 'o_proj', 'in_proj_qkv', 'out_proj'], 'lora_params_M': 15.466, 'lora_tensors': 160, 'weights_GiB': 5.91, 'dryrun_T': 160, 'dryrun_s': 9.53, 'dryrun_finite': False, 'dryrun_peak_GiB': 8.652, 'lm_head_nf4': False, 'vocab': 248320, 'after_setup_alloc_GiB': 8.297}\n"}
+,{"stream_name":"stdout","time":743.903308724,"data":"S0| [transformers] `causal_conv1d_update` is falling back to its reference PyTorch implementation because `causal_conv1d` is not installed. This is correct but much slower; install `causal_conv1d` for the optimized kernel.\n"}
+,{"stream_name":"stdout","time":743.925469106,"data":"S0| [transformers] `fused_recurrent_gated_delta_rule` is falling back to its reference PyTorch implementation because `flash-linear-attention` is not installed. This is correct but much slower; install `flash-linear-attention` for the optimized kernel.\n"}
+,{"stream_name":"stdout","time":744.045955896,"data":"S1| [transformers] `causal_conv1d_update` is falling back to its reference PyTorch implementation because `causal_conv1d` is not installed. This is correct but much slower; install `causal_conv1d` for the optimized kernel.\n"}
+,{"stream_name":"stdout","time":744.048666134,"data":"S1| [transformers] `fused_recurrent_gated_delta_rule` is falling back to its reference PyTorch implementation because `flash-linear-attention` is not installed. This is correct but much slower; install `flash-linear-attention` for the optimized kernel.\n"}
+,{"stream_name":"stdout","time":749.653673897,"data":"S0| [  748.5s] cache_check {'cache_first8': [5046, 19203, 763, 328, 17, 15, 17, 21], 'nocache_first8': [5046, 19203, 763, 328, 17, 15, 17, 21], 'match': True, 'mode_used': 'cache'}\n"}
+,{"stream_name":"stdout","time":767.01651649,"data":"S0| [  765.9s] before heldout loss 0.9350175254597584\n"}
+,{"stream_name":"stdout","time":965.49231579,"data":"S0| [  964.3s] before gen {'n': 20, 'valid_json_rate': 0.85, 'exact_schema_rate': 0.0, 'exact_match_rate': 0.0, 'field_accuracy': {'intencion': 0.0, 'persona': 0.1, 'fecha': 0.3, 'hora': 0.15, 'lugar': 0.15, 'monto_ars': 0.0}, 'mode': 'cache', 'seconds': 198.5, 'ms_per_token_mean': 126.6}\n"}
+,{"stream_name":"stdout","time":967.895765716,"data":"S1| /kaggle/src/script.py:854: UserWarning: Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.\n"}
+,{"stream_name":"stdout","time":967.895795328,"data":"S1| Consider using tensor.detach() first. (Triggered internally at /pytorch/torch/csrc/autograd/generated/python_variable_methods.cpp:836.)\n"}
+,{"stream_name":"stdout","time":967.895801546,"data":"S1|   rec.update(loss=float(loss), finite=finite, last=last, stepped=stepped, scale=self.scale,\n"}
+,{"stream_name":"stdout","time":977.380931763,"data":"S0| [  976.2s] opt 1/40 ep1 loss=0.8934 stepped=True lr=6.666666666666667e-05 step_ms=11853.4 rtt=1591.1 s1=1579.5 fwd=429.0 bwd=799.9\n"}
+,{"stream_name":"stdout","time":988.182058625,"data":"S0| [  987.0s] opt 2/40 ep1 loss=0.9220 stepped=False lr=None step_ms=10763.5 rtt=1420.2 s1=1411.7 fwd=433.5 bwd=814.5\n"}
+,{"stream_name":"stdout","time":998.669047977,"data":"S0| [  997.5s] opt 3/40 ep1 loss=0.8354 stepped=True lr=0.0002 step_ms=10450.0 rtt=1411.3 s1=1402.3 fwd=422.3 bwd=782.8\n"}
+,{"stream_name":"stdout","time":1009.16732141,"data":"S0| [ 1008.0s] opt 4/40 ep1 loss=0.7082 stepped=True lr=0.0002 step_ms=10460.9 rtt=1428.5 s1=1419.1 fwd=431.3 bwd=811.1\n"}
+,{"stream_name":"stdout","time":1019.889732659,"data":"S0| [ 1018.7s] opt 5/40 ep1 loss=0.5203 stepped=True lr=0.00019967577396882738 step_ms=10685.7 rtt=1461.1 s1=1452.5 fwd=433.6 bwd=814.1\n"}
+,{"stream_name":"stdout","time":1030.812924208,"data":"S0| [ 1029.7s] opt 6/40 ep1 loss=0.3387 stepped=True lr=0.00019870543193129377 step_ms=10886.1 rtt=1527.8 s1=1518.6 fwd=435.7 bwd=826.4\n"}
+,{"stream_name":"stdout","time":1041.776186028,"data":"S0| [ 1040.6s] opt 7/40 ep1 loss=0.1824 stepped=True lr=0.00019709596522401491 step_ms=10924.0 rtt=1458.4 s1=1449.5 fwd=431.4 bwd=797.6\n"}
+,{"stream_name":"stdout","time":1052.76087854,"data":"S0| [ 1051.6s] opt 8/40 ep1 loss=0.1220 stepped=True lr=0.0001948589700914976 step_ms=10947.8 rtt=1481.4 s1=1473.0 fwd=438.9 bwd=814.7\n"}
+,{"stream_name":"stdout","time":1063.338103095,"data":"S0| [ 1062.2s] opt 9/40 ep1 loss=0.0438 stepped=True lr=0.00019201056413493224 step_ms=10540.5 rtt=1417.6 s1=1409.4 fwd=426.2 bwd=797.6\n"}
+,{"stream_name":"stdout","time":1074.132675115,"data":"S0| [ 1073.0s] opt 10/40 ep1 loss=0.0129 stepped=True lr=0.00018857127018450694 step_ms=10756.7 rtt=1409.5 s1=1401.7 fwd=601.7 bwd=794.8\n"}
+,{"stream_name":"stdout","time":1085.022747283,"data":"S0| [ 1083.9s] opt 11/40 ep1 loss=0.0133 stepped=True lr=0.0001845658684319458 step_ms=10853.7 rtt=1584.5 s1=1576.8 fwd=432.8 bwd=808.5\n"}
+,{"stream_name":"stdout","time":1095.960707203,"data":"S0| [ 1094.8s] opt 12/40 ep1 loss=0.0381 stepped=True lr=0.00018002321788865956 step_ms=10899.5 rtt=1425.9 s1=1417.2 fwd=429.4 bwd=809.2\n"}
+,{"stream_name":"stdout","time":1106.858615677,"data":"S0| [ 1105.7s] opt 13/40 ep1 loss=0.0127 stepped=True lr=0.0001749760484559072 step_ms=10859.0 rtt=1427.0 s1=1418.5 fwd=427.5 bwd=806.2\n"}
+,{"stream_name":"stdout","time":1117.682150761,"data":"S0| [ 1116.5s] opt 14/40 ep1 loss=0.0010 stepped=True lr=0.00016946072510510733 step_ms=10787.1 rtt=1449.9 s1=1441.4 fwd=428.6 bwd=813.0\n"}
+,{"stream_name":"stdout","time":1128.340126058,"data":"S0| [ 1127.2s] opt 15/40 ep1 loss=0.0650 stepped=True lr=0.00016351698586738583 step_ms=10621.6 rtt=1424.5 s1=1415.9 fwd=429.3 bwd=794.3\n"}
+,{"stream_name":"stdout","time":1138.972039432,"data":"S0| [ 1137.8s] opt 16/40 ep1 loss=0.0020 stepped=True lr=0.00015718765552015087 step_ms=10595.9 rtt=1428.9 s1=1420.1 fwd=435.9 bwd=805.3\n"}
+,{"stream_name":"stdout","time":1149.655206418,"data":"S0| [ 1148.5s] opt 17/40 ep1 loss=0.0059 stepped=True lr=0.00015051833703359058 step_ms=10643.7 rtt=1434.6 s1=1426.8 fwd=430.9 bwd=814.7\n"}
+,{"stream_name":"stdout","time":1160.494562342,"data":"S0| [ 1159.4s] opt 18/40 ep1 loss=0.0039 stepped=True lr=0.00014355708300022778 step_ms=10801.7 rtt=1451.4 s1=1443.3 fwd=431.1 bwd=817.6\n"}
+,{"stream_name":"stdout","time":1171.239022249,"data":"S0| [ 1170.1s] opt 19/40 ep1 loss=0.0044 stepped=True lr=0.00013635404941488954 step_ms=10707.7 rtt=1450.0 s1=1440.9 fwd=433.2 bwd=811.6\n"}
+,{"stream_name":"stdout","time":1182.33409008,"data":"S0| [ 1181.2s] opt 20/40 ep1 loss=0.0024 stepped=True lr=0.00012896113429961535 step_ms=11056.6 rtt=1417.1 s1=1408.3 fwd=668.3 bwd=800.0\n"}
+,{"stream_name":"stdout","time":1200.887849463,"data":"S0| [ 1199.7s] heldout loss after epoch 1 0.006660249058525422\n"}
+,{"stream_name":"stdout","time":1211.871695301,"data":"S0| [ 1210.7s] opt 21/40 ep2 loss=0.0023 stepped=True lr=0.0001214316037772191 step_ms=10943.9 rtt=1647.6 s1=1639.2 fwd=430.3 bwd=800.7\n"}
+,{"stream_name":"stdout","time":1222.639452205,"data":"S0| [ 1221.5s] opt 22/40 ep2 loss=0.0024 stepped=True lr=0.00011381970828765336 step_ms=10728.0 rtt=1450.8 s1=1441.4 fwd=436.5 bwd=816.4\n"}
+,{"stream_name":"stdout","time":1233.293563665,"data":"S0| [ 1232.2s] opt 23/40 ep2 loss=0.0130 stepped=True lr=0.00010618029171234669 step_ms=10617.6 rtt=1409.1 s1=1400.3 fwd=430.1 bwd=806.6\n"}
+,{"stream_name":"stdout","time":1244.057599599,"data":"S0| [ 1242.9s] opt 24/40 ep2 loss=0.0004 stepped=True lr=9.856839622278091e-05 step_ms=10726.6 rtt=1444.5 s1=1434.9 fwd=440.2 bwd=823.7\n"}
+,{"stream_name":"stdout","time":1254.967432756,"data":"S0| [ 1253.8s] opt 25/40 ep2 loss=0.0053 stepped=True lr=9.103886570038467e-05 step_ms=10872.4 rtt=1518.8 s1=1509.2 fwd=449.6 bwd=863.5\n"}
+,{"stream_name":"stdout","time":1265.723622403,"data":"S0| [ 1264.6s] opt 26/40 ep2 loss=0.0030 stepped=True lr=8.36459505851105e-05 step_ms=10719.7 rtt=1473.8 s1=1464.5 fwd=437.8 bwd=816.7\n"}
+,{"stream_name":"stdout","time":1276.413479831,"data":"S0| [ 1275.3s] opt 27/40 ep2 loss=0.0015 stepped=True lr=7.644291699977224e-05 step_ms=10650.0 rtt=1427.9 s1=1419.3 fwd=432.9 bwd=800.3\n"}
+,{"stream_name":"stdout","time":1287.095400462,"data":"S0| [ 1286.0s] opt 28/40 ep2 loss=0.0006 stepped=True lr=6.948166296640939e-05 step_ms=10645.7 rtt=1421.1 s1=1412.5 fwd=435.1 bwd=808.0\n"}
+,{"stream_name":"stdout","time":1297.886106524,"data":"S0| [ 1296.7s] opt 29/40 ep2 loss=0.0012 stepped=True lr=6.281234447984917e-05 step_ms=10754.6 rtt=1440.8 s1=1431.6 fwd=439.2 bwd=816.6\n"}
+,{"stream_name":"stdout","time":1308.816563132,"data":"S0| [ 1307.7s] opt 30/40 ep2 loss=0.0003 stepped=True lr=5.648301413261421e-05 step_ms=10893.2 rtt=1418.0 s1=1409.5 fwd=433.5 bwd=816.5\n"}
+,{"stream_name":"stdout","time":1319.642615777,"data":"S0| [ 1318.5s] opt 31/40 ep2 loss=0.0008 stepped=True lr=5.0539274894892695e-05 step_ms=10789.8 rtt=1433.6 s1=1425.8 fwd=435.2 bwd=802.6\n"}
+,{"stream_name":"stdout","time":1330.518075343,"data":"S0| [ 1329.4s] opt 32/40 ep2 loss=0.0019 stepped=True lr=4.502395154409281e-05 step_ms=10835.5 rtt=1483.4 s1=1474.0 fwd=442.2 bwd=833.8\n"}
+,{"stream_name":"stdout","time":1341.292546153,"data":"S0| [ 1340.1s] opt 33/40 ep2 loss=0.0005 stepped=True lr=3.9976782111340466e-05 step_ms=10738.9 rtt=1451.2 s1=1441.6 fwd=436.0 bwd=807.6\n"}
+,{"stream_name":"stdout","time":1351.934301692,"data":"S0| [ 1350.8s] opt 34/40 ep2 loss=0.0002 stepped=True lr=3.543413156805422e-05 step_ms=10605.6 rtt=1420.6 s1=1409.8 fwd=431.6 bwd=810.7\n"}
+,{"stream_name":"stdout","time":1362.807503744,"data":"S0| [ 1361.7s] opt 35/40 ep2 loss=0.0003 stepped=True lr=3.142872981549307e-05 step_ms=10837.1 rtt=1476.1 s1=1466.4 fwd=442.0 bwd=824.6\n"}
+,{"stream_name":"stdout","time":1373.590987004,"data":"S0| [ 1372.4s] opt 36/40 ep2 loss=0.0003 stepped=True lr=2.7989435865067782e-05 step_ms=10746.9 rtt=1401.3 s1=1393.0 fwd=427.0 bwd=800.5\n"}
+,{"stream_name":"stdout","time":1384.525816066,"data":"S0| [ 1383.4s] opt 37/40 ep2 loss=0.0003 stepped=True lr=2.514102990850242e-05 step_ms=10893.5 rtt=1422.4 s1=1413.7 fwd=433.4 bwd=802.2\n"}
+,{"stream_name":"stdout","time":1395.259335564,"data":"S0| [ 1394.1s] opt 38/40 ep2 loss=0.0002 stepped=True lr=2.2904034775985104e-05 step_ms=10697.1 rtt=1425.1 s1=1416.1 fwd=433.2 bwd=806.6\n"}
+,{"stream_name":"stdout","time":1405.929404736,"data":"S0| [ 1404.8s] opt 39/40 ep2 loss=0.0002 stepped=True lr=2.129456806870624e-05 step_ms=10633.6 rtt=1426.3 s1=1418.1 fwd=434.5 bwd=809.8\n"}
+,{"stream_name":"stdout","time":1417.033043883,"data":"S0| [ 1415.9s] opt 40/40 ep2 loss=0.0003 stepped=True lr=2.0324226031172617e-05 step_ms=11065.2 rtt=1413.9 s1=1405.1 fwd=430.9 bwd=816.2\n"}
+,{"stream_name":"stdout","time":1435.693201995,"data":"S0| [ 1434.5s] after heldout loss 0.004016874193438625\n"}
+,{"stream_name":"stdout","time":1697.421481576,"data":"S0| [ 1696.3s] after gen {'n': 20, 'valid_json_rate': 1.0, 'exact_schema_rate': 1.0, 'exact_match_rate': 0.9, 'field_accuracy': {'intencion': 1.0, 'persona': 1.0, 'fecha': 0.95, 'hora': 1.0, 'lugar': 0.95, 'monto_ars': 1.0}, 'mode': 'cache', 'seconds': 261.7, 'ms_per_token_mean': 129.6}\n"}
+,{"stream_name":"stdout","time":1697.97964631,"data":"S0| [ 1696.8s] adapters {'stage0': {'path': '/kaggle/working/stage0_lora.safetensors', 'bytes': 61888456, 'sha256': '4395226263c1b0e9c8833bec5a684c3ff710abff13c5204ee1d5a79b3c291acd', 'tensors': 160}, 'stage1': {'path': '/kaggle/working/stage1_lora.safetensors', 'bytes': 61888456, 'sha256': 'a784109708bfdb3be9d2ac29ea60a4ad2d7726835412115ca35dfd080c7263d7', 'tensors': 160}}\n"}
+,{"stream_name":"stdout","time":1783.882367183,"data":"S0| [ 1782.7s] reload_check {'loss_after_fresh_reinit_first2': 0.9642410978264765, 'reloaded_heldout_loss': 0.004016874193438625, 'post_train_heldout_loss': 0.004016874193438625, 'rel_diff': 0.0, 'loss_ok': True, 'generations_identical': True, 'load_stage0': {'loaded_tensors': 160, 'sha256': '4395226263c1b0e9c8833bec5a684c3ff710abff13c5204ee1d5a79b3c291acd'}, 'load_stage1': {'loaded_tensors': 160, 'sha256': 'a784109708bfdb3be9d2ac29ea60a4ad2d7726835412115ca35dfd080c7263d7'}, 'pass': True}\n"}
+,{"stream_name":"stdout","time":1783.926480697,"data":"S0| FINAL_SUMMARY {\"status\": \"ok\", \"test_mode\": false, \"split_k\": 32, \"heldout_loss_before\": 0.9350175254597584, \"heldout_loss_epoch1\": 0.006660249058525422, \"heldout_loss_after\": 0.004016874193438625, \"before_valid_json_rate\": 0.85, \"before_exact_schema_rate\": 0.0, \"before_exact_match_rate\": 0.0, \"after_valid_json_rate\": 1.0, \"after_exact_schema_rate\": 1.0, \"after_exact_match_rate\": 0.9, \"train_loss_ep1\": 0.23639335124717037, \"train_loss_ep2\": 0.0017630922634452872, \"opt_steps_applied\": 39, \"opt_steps_planned\": 40, \"skipped_by_stage1\": 0, \"skipped_stage0_self\": 1, \"step_ms_median\": 2677.1, \"rtt_ms_median\": 1421.2, \"req_bytes\": 1009691.5, \"resp_bytes\": 2017520.5, \"gen_mode\": \"cache\", \"cache_match\": true, \"reload_pass\": true, \"split_check_pass\": null, \"peak_GiB_stage0\": 6.394, \"peak_GiB_stage1\": 8.766, \"lm_head_nf4\": false, \"wall_s\": 1782.8}\n"}
+,{"stream_name":"stdout","time":1784.963250494,"data":"S1| [ 1783.8s] done {\"status\": \"ok\"}\n"}
+,{"stream_name":"stdout","time":1790.994049298,"data":"FINAL_SUMMARY {\"status\": \"ok\", \"test_mode\": false, \"split_k\": 32, \"heldout_loss_before\": 0.9350175254597584, \"heldout_loss_epoch1\": 0.006660249058525422, \"heldout_loss_after\": 0.004016874193438625, \"before_valid_json_rate\": 0.85, \"before_exact_schema_rate\": 0.0, \"before_exact_match_rate\": 0.0, \"after_valid_json_rate\": 1.0, \"after_exact_schema_rate\": 1.0, \"after_exact_match_rate\": 0.9, \"train_loss_ep1\": 0.23639335124717037, \"train_loss_ep2\": 0.0017630922634452872, \"opt_steps_applied\": 39, \"opt_steps_planned\": 40, \"skipped_by_stage1\": 0, \"skipped_stage0_self\": 1, \"step_ms_median\": 2677.1, \"rtt_ms_median\": 1421.2, \"req_bytes\": 1009691.5, \"resp_bytes\": 2017520.5, \"gen_mode\": \"cache\", \"cache_match\": true, \"reload_pass\": true, \"split_check_pass\": null, \"peak_GiB_stage0\": 6.394, \"peak_GiB_stage1\": 8.766, \"lm_head_nf4\": false, \"wall_s\": 1782.8, \"total_wall_s\": 1789.8, \"stage1_status\": \"ok\"}\n"}
+,{"stream_name":"stdout","time":1790.994093704,"data":"[ 1789.9s] main: done\n"}
+,{"stream_name":"stderr","time":1793.113468182,"data":"/usr/local/lib/python3.13/dist-packages/mistune.py:435: SyntaxWarning: invalid escape sequence '\\|'\n"}
+,{"stream_name":"stderr","time":1793.113502349,"data":"  cells[i][c] = re.sub('\\\\\\\\\\|', '|', cell)\n"}
+,{"stream_name":"stderr","time":1793.331936104,"data":"/usr/local/lib/python3.13/dist-packages/nbconvert/filters/filter_links.py:36: SyntaxWarning: invalid escape sequence '\\_'\n"}
+,{"stream_name":"stderr","time":1793.331963521,"data":"  text = re.sub(r'_', '\\_', text) # Escape underscores in display text\n"}
+,{"stream_name":"stderr","time":1794.07595476,"data":"[NbConvertApp] Converting notebook __script__.ipynb to html\n"}
+,{"stream_name":"stderr","time":1795.397067952,"data":"[NbConvertApp] Writing 715255 bytes to __results__.html\n"}
+]
