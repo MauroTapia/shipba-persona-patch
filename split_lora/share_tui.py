@@ -32,13 +32,16 @@ EVENT_ES = {"pull request": "pedido", "approved": "aprobado", "rejected": "recha
             "released": "liberado", "revoked": "revocado", "expired": "vencido", "error": "error"}
 
 
-def _bar(frac: float, width: int = 28) -> str:
+def _bar(frac: float, color: str, width: int = 28):
+    """Filled part in ``color``, empty part dim: an empty bar must not look full."""
+    from rich.text import Text
+
     frac = max(0.0, min(1.0, frac))
     full = int(round(frac * width))
-    return "█" * full + "░" * (width - full)
+    return Text.assemble(("█" * full, color), ("·" * (width - full), "grey35"))
 
 
-def render(st: dict, sel_gb: float | None, addr: str, note: str = "", now: float | None = None):
+def render(st: dict, sel_gb: float | None, addr: str, note: str = "", now: float | None = None, last_key: str = ""):
     """Pure: ``ResourceAgent.local_state()`` -> rich renderable. ``sel_gb``: GiB picked for the pending request."""
     from rich.console import Group
     from rich.panel import Panel
@@ -60,8 +63,9 @@ def render(st: dict, sel_gb: float | None, addr: str, note: str = "", now: float
     mem = Table.grid(padding=(0, 1))
     mem.add_column(style="dim", width=10)
     mem.add_column()
-    mem.add_row("Donando", Text.assemble((_bar(donated / hw), "green"), f"  {donated:g} / {hw:g} GiB"))
-    mem.add_row("Ofrece", Text.assemble((_bar(float(info["max_mem_gb"]) / hw), "grey50"), f"  hasta {info['max_mem_gb']:g} GiB"))
+    mem.add_row("Donando", Text.assemble(_bar(donated / hw, "green"), f"  {donated:g} / {hw:g} GiB"))
+    hint = ("   + / - para cambiar", "dim") if state == "idle" else ""
+    mem.add_row("Ofrece", Text.assemble(_bar(float(info["max_mem_gb"]) / hw, "blue"), f"  hasta {info['max_mem_gb']:g} GiB", hint))
 
     parts: list[Any] = [head, Text(""), mem]
 
@@ -89,7 +93,7 @@ def render(st: dict, sel_gb: float | None, addr: str, note: str = "", now: float
             cur.add_row("Tramo", "capas %d:%d · stage %s" % (*ls["assigned_layers"], ls.get("stage")))
         if ls.get("status") == "fetching":
             p = float(ls.get("fetch_progress") or 0)
-            cur.add_row("Bajando", Text.assemble((_bar(p), "magenta"), f"  {p:.0%}"))
+            cur.add_row("Bajando", Text.assemble(_bar(p, "magenta"), f"  {p:.0%}"))
         cur.add_row("Pasos", str(info.get("steps_served", 0)))
         parts += [Text(""), Panel(cur, title="prestando", border_style="cyan")]
 
@@ -103,7 +107,8 @@ def render(st: dict, sel_gb: float | None, addr: str, note: str = "", now: float
             log.append(extra + "\n", style="dim")
         parts += [Text(""), log]
 
-    foot = Text.assemble(("  r", "bold"), " revocar   ", ("q", "bold"), " salir     ", (f"pull {addr}", "cyan"))
+    foot = Text.assemble(("  r", "bold"), " revocar   ", ("q", "bold"), " salir     ", (f"pull {addr}", "cyan"),
+                         (f"     tecla: {last_key}" if last_key else "     (todavía no llegó ninguna tecla)", "dim"))
     if note:
         parts += [Text(""), Text(note, style="italic")]
     parts += [Text(""), foot]
@@ -150,6 +155,7 @@ def run(ag, ui, addr: str, use_popup: bool) -> None:
     sel: float | None = None
     pop = None
     note = ""
+    last_key = ""
 
     def decide(lid: str, ans: float | bool, via: str) -> str:
         try:
@@ -182,6 +188,8 @@ def run(ag, ui, addr: str, use_popup: bool) -> None:
                         note = decide(asked, r, "pop-up")
                 k = _key(fd, 0.12)
                 if k:
+                    last_key = {"\r": "Enter", "\n": "Enter", " ": "espacio", "\x1b": "Esc"}.get(k, k if k.isprintable() else repr(k))
+                    note = ""
                     if k in ("q", "Q"):
                         break
                     if ag.lease is not None and ag.lease["status"] == "pending" and asked == ag.lease["lease_id"]:
@@ -189,18 +197,28 @@ def run(ag, ui, addr: str, use_popup: bool) -> None:
                             note = decide(asked, sel, "terminal")
                         elif k in ("n", "N"):
                             note = decide(asked, False, "terminal")
-                        elif k == "+":
+                        elif k in ("+", "="):
                             sel = min(ag.max_mem_gb, (sel or 0) + 1)
-                        elif k == "-":
+                        elif k in ("-", "_"):
                             sel = max(1.0, (sel or 1) - 1)
                         if pop is not None and ag.lease["status"] != "pending":
                             pop.close()
                             pop = None
-                    elif k in ("r", "R") and ag.lease is not None and ag.lease["status"] in ACTIVE + ("error",):
-                        with contextlib.suppress(LeaseError):
-                            ag.release(None, "revoked")
-                        note = "Revocado: tramo desmontado, memoria libre."
-                live.update(render(ag.local_state(), sel if pending else None, addr, note))
+                    elif k in ("r", "R"):
+                        if ag.lease is not None and ag.lease["status"] in ACTIVE + ("error",):
+                            with contextlib.suppress(LeaseError):
+                                ag.release(None, "revoked")
+                            note = "Revocado: tramo desmontado, memoria libre."
+                        else:
+                            note = "No hay nada que revocar: no estás prestando memoria."
+                    elif k in ("+", "=", "-", "_"):  # idle: change what this machine offers (= and _ for keyboards without + / - unshifted)
+                        hw = float(ag.hw_mem_gb or ag.max_mem_gb)
+                        with ag.lock:
+                            ag.max_mem_gb = max(1.0, min(hw, ag.max_mem_gb + (1 if k in ("+", "=") else -1)))
+                        note = f"Ahora ofrecés hasta {ag.max_mem_gb:g} GiB (vale para el próximo pedido)."
+                    elif k in ("a", "A", "n", "N"):
+                        note = "No hay ningún pedido esperando respuesta."
+                live.update(render(ag.local_state(), sel if pending else None, addr, note, last_key=last_key))
         finally:
             if pop is not None:
                 pop.close()
