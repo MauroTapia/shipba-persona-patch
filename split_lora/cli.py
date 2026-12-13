@@ -381,6 +381,15 @@ def cmd_status(a: argparse.Namespace) -> None:
 
 
 # --------------------------------------------------------------------------- nodes
+def _short_addr(url: str, width: int = 26) -> str:
+    """Host of a peer for tables. Quick-tunnel names are four random words: the first ones identify it."""
+    host = url.split("://", 1)[-1]
+    if host.endswith(".trycloudflare.com"):
+        host = host[: -len(".trycloudflare.com")]
+        return host if len(host) <= width else host[: width - 1] + "…"
+    return host
+
+
 def cmd_nodes(a: argparse.Namespace) -> None:
     """Every machine in the pool: this one plus each peer running `share`. Peers given here are remembered for `pull`."""
     from .transport import Client
@@ -415,18 +424,24 @@ def cmd_nodes(a: argparse.Namespace) -> None:
                 print("\x1b[H\x1b[2J", end="")
             rows = []
             for n in nodes:
-                addr = (n["url"] or "esta máquina").split("://", 1)[-1]
+                addr = _short_addr(n["url"]) if n["url"] else "esta máquina"
                 if not n["ok"]:
                     rows.append(["[red]●[/red]", "?", ui.esc(addr), "", "", f"[red]sin respuesta: {ui.esc(n['error'])}[/red]", "", ""])
                     continue
-                ls = n.get("lease") or {}
+                ls = (n.get("lease") or {}) if n.get("state") != "idle" else {}  # an idle node keeps its last lease on record: not work
                 lay = ls.get("assigned_layers")
-                work = f"{ls.get('requester', '?')} · capas {lay[0]}:{lay[1]}" if lay else (str(ls.get("requester")) if ls.get("status") in ("pending", "approved") else "")
+                work = f"{ls.get('requester', '?')} · {lay[0]}:{lay[1]}" if lay else (str(ls.get("requester")) if ls.get("status") in ("pending", "approved") else "")
                 rows.append(["[green]●[/green]", ui.esc(n["name"]), ui.esc(addr), n.get("backend", "?"), f"{n.get('max_mem_gb', 0):g} GiB", ui.esc(n.get("state", "?")),
                              ui.esc(work), f"{n['rtt_ms']:.0f} ms" if "rtt_ms" in n else ""])
             up = sum(n["ok"] for n in nodes)
             total = sum(float(n.get("max_mem_gb") or 0) for n in nodes if n["ok"])
-            ui.table(f"ayni nodes · {up} de {len(nodes)} conectados · {total:g} GiB en total", ["", "Nodo", "Dirección", "Backend", "Ofrece", "Estado", "Trabajando para", "Ping"], rows)
+            cols = ["", "Nodo", "Dirección", "Backend", "Ofrece", "Estado", "Para", "Ping"]
+            if ui.rich and ui.console.width < 110:  # narrow terminal: the name identifies the node; keep the address only for one that did not answer
+                for r, n in zip(rows, nodes):
+                    if not n["ok"]:
+                        r[1] = r[2]
+                cols, rows = cols[:2] + cols[3:], [r[:2] + r[3:] for r in rows]
+            ui.table(f"ayni nodes · {up} de {len(nodes)} conectados · {total:g} GiB en total", cols, rows)
         if given and cfg.get("peers") != given:
             cfg["peers"] = given
             config.save(cfg)
