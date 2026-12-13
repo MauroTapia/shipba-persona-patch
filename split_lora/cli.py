@@ -635,7 +635,7 @@ def cmd_pull(a: argparse.Namespace) -> None:
             peers, tok, _my_mem(a.my_mem, backend), backend,
             model=a.model, toy=a.toy, my_name=_my_name(a.my_name), my_model_dir=a.my_model_dir, train_data=a.train_data, eval_data=a.eval_data,
             steps=a.steps, lr=a.lr, batch=a.batch, seq=a.seq, max_len=a.max_len, grad_accum=a.grad_accum, schedule=a.schedule, warmup=a.warmup,
-            prompt=a.prompt, max_new_tokens=a.max_new_tokens, wire=a.wire, approve_timeout=a.approve_timeout, ready_timeout=a.ready_timeout,
+            prompt=a.prompt, max_new_tokens=a.max_new_tokens, wire=a.wire or ("fp32" if a.toy else "fp16"), approve_timeout=a.approve_timeout, ready_timeout=a.ready_timeout,
             save_adapters=a.save_adapters, release_after=not a.keep_leases, cuts=planner.parse_cuts(a.cuts), toy_n_layers=a.toy_n_layers,
             requested_mem=planner.parse_mem(a.request_mem) if a.request_mem else None, http_timeout=a.timeout, ui=ui,
         )
@@ -1009,7 +1009,7 @@ def build_parser() -> argparse.ArgumentParser:
     pu.add_argument("--warmup", type=int, default=0)
     pu.add_argument("--prompt", default=None, help="after training, generate on the same cut")
     pu.add_argument("--max-new-tokens", type=int, default=16)
-    pu.add_argument("--wire", choices=tuple(protocol.WIRE_DTYPES), default="fp32")
+    pu.add_argument("--wire", choices=tuple(protocol.WIRE_DTYPES), default=None, help="precision of H between machines (default: fp16 with a real model, fp32 with --toy)")
     pu.add_argument("--cuts", default=None, help="force boundaries, e.g. 21,42")
     pu.add_argument("--request-mem", default=None, help="GiB to request from each peer (default: what each one offers)")
     pu.add_argument("--approve-timeout", type=float, default=300.0)

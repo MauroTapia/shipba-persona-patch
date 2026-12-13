@@ -430,3 +430,63 @@ def test_share_panel_renders_every_state(agents):
     wait_for(lambda: ag.lease["status"] == "ready")
     t = text()
     assert "SIRVIENDO STAGE 1" in t and "capas 3:6" in t and "6 / 16 GiB" in t
+
+
+# --------------------------------------------------------------------------- pull downloads its own slice while the peers fetch theirs
+class _FakeClient:
+    def __init__(self):
+        self.polls = 0
+
+    def get_json(self, path):
+        assert path.startswith("/lease/status?lease_id=")
+        self.polls += 1
+        return {"status": "ready"}
+
+
+def _fake_peer():
+    from split_lora.pull import Peer
+
+    return Peer("http://x", _FakeClient(), lease_id="abc123")
+
+
+def test_pull_prefetches_its_slice_and_keeps_peer_leases_alive(monkeypatch):
+    import time
+
+    from split_lora import pull, stages
+    from split_lora.ui import UI
+
+    seen = []
+
+    def slow_resolve(model, a, b, quiet=False):
+        seen.append((model, a, b, quiet))
+        time.sleep(0.5)
+        return "/cache/slice"
+
+    monkeypatch.setattr(stages, "resolve_model", slow_resolve)
+    peer = _fake_peer()
+    t, box = pull._prefetch_own_slice("mlx-community/Qwen3.8-27B-4bit", (0, 24))
+    pull._await_prefetch(t, box, [peer], UI(plain=True), every=0.1)
+    assert seen == [("mlx-community/Qwen3.8-27B-4bit", 0, 24, True)] and box["path"] == "/cache/slice"
+    assert peer.client.polls >= 3  # the peer's lease was touched while the download ran
+
+
+def test_pull_reports_a_failed_local_download(monkeypatch):
+    from split_lora import pull, stages
+    from split_lora.ui import UI
+
+    def boom(model, a, b, quiet=False):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(stages, "resolve_model", boom)
+    t, box = pull._prefetch_own_slice("some/repo", (0, 8))
+    with pytest.raises(pull.PullError, match="could not fetch your slice: disk full"):
+        pull._await_prefetch(t, box, [_fake_peer()], UI(plain=True), every=0.05)
+
+
+def test_stage0_source_prefers_the_local_dir_then_the_backend_checkpoint():
+    from split_lora import pull
+
+    assert pull._stage0_source("qwen3.8-27b", "/models/q-0-24", "mlx") == "/models/q-0-24"
+    assert pull._stage0_source("qwen3.8-27b", None, "mlx") == "mlx-community/Qwen3.8-27B-4bit"
+    assert pull._stage0_source("qwen3.8-27b", None, "cuda") == "Qwen/Qwen3.8-27B"
+    assert pull._stage0_source("someone/custom", None, "mlx") == "someone/custom"

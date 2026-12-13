@@ -15,9 +15,11 @@ from __future__ import annotations
 
 import dataclasses
 import socket
+import threading
 import time
 import uuid
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 from . import planner, runner
@@ -203,6 +205,13 @@ def run_pull(
         final = planner.plan_slices(spec, nodes([float(p.granted) for p in ps]), cuts)
         if not final.fits:
             raise PullError("with the memory actually granted:\n" + final.diagnostic())
+        prefetch = None
+        if not toy and (train_data or prompt):
+            src0 = _stage0_source(model, my_model_dir, my_backend)
+            if not Path(src0).expanduser().is_dir():
+                s0 = final.stages[0]
+                ui.line(f"[dim]Bajando tu tramo {s0.layers_str} ({s0.est_download_gb:.1f} GB) en paralelo con los peers.[/dim]")
+                prefetch = _prefetch_own_slice(src0, tuple(s0.layers))
         nxt: str | None = None
         for i in range(len(ps) - 1, -1, -1):
             p, st = ps[i], final.stages[i + 1]
@@ -212,6 +221,8 @@ def run_pull(
             p.client.post_json("/lease/commit", body)
             nxt = p.url
         _poll(ps, lambda p: p.status == "ready", ready_timeout, ui, lambda: _peer_table(ui, ps, final, "Resource pull · montando tramos"), poll_interval)
+        if prefetch:
+            _await_prefetch(*prefetch, ps, ui)
     except (RemoteError, ConnectionError, OSError) as exc:
         _release_all(ps)
         raise PullError(f"pull failed: {exc}") from exc
@@ -239,6 +250,44 @@ def run_pull(
             ttl = min((float(p.info.get("lease_ttl_s") or 0) for p in ps), default=0)
             ui.line(f"[yellow]Tramos montados en {len(ps)} peers (--keep-leases).[/yellow] Se liberan solos tras {ttl:.0f} s sin uso, o con Revocar en su Gadget.")
     return result
+
+
+def _stage0_source(model: str, my_model_dir: str | None, my_backend: str) -> str:
+    """What stage 0 loads: its own slice dir, else the checkpoint this backend uses for the model (a repo id: only its slice is fetched)."""
+    spec = planner.preset_for(model)
+    return my_model_dir or (spec.repo_for(my_backend) if spec else model)
+
+
+def _prefetch_own_slice(src: str, layers: tuple[int, int]) -> tuple[threading.Thread, dict]:
+    """Download stage 0's slice in the background while the peers fetch theirs (``resolve_model`` skips what is already there)."""
+    box: dict[str, Any] = {}
+
+    def run() -> None:
+        try:
+            from .stages import resolve_model
+
+            box["path"] = str(resolve_model(src, layers[0], layers[1], quiet=True))
+        except BaseException as exc:  # surfaced by _await_prefetch, in the caller's thread
+            box["error"] = exc
+
+    t = threading.Thread(target=run, daemon=True, name="split-lora-prefetch")
+    t.start()
+    return t, box
+
+
+def _await_prefetch(t: threading.Thread, box: dict, peers: list[Peer], ui: UI, every: float = 5.0) -> None:
+    """Wait for the local download. Status polls count as activity, so the peers keep their leases while we do."""
+    if t.is_alive():
+        ui.line("[dim]Tu tramo todavía se está bajando; los peers ya están listos y esperan.[/dim]")
+    while t.is_alive():
+        t.join(every)
+        for p in peers:
+            try:
+                p.client.get_json(f"/lease/status?lease_id={p.lease_id}")
+            except Exception:
+                pass  # a dead peer is reported by the next real call
+    if "error" in box:
+        raise PullError(f"could not fetch your slice: {box['error']}") from box["error"]
 
 
 def _show(ui: UI, renderable) -> None:
@@ -270,8 +319,7 @@ def _run_stage0(ui, final, ps, token, toy_mode, model, my_backend, my_model_dir,
         seg = build_segment(be, s0.layers, toy_cfg=toymod.ToyConfig(n_layers=toy_n_layers, seed=toy_seed), lr=lr)
         src = None
     else:
-        spec = planner.preset_for(model)
-        src = my_model_dir or (spec.repo_for(my_backend) if spec else model)
+        src = _stage0_source(model, my_model_dir, my_backend)
         seg = build_segment(be, s0.layers, model=src, lr=lr)
     head = ChainHead(seg, ps[0].url, token, wire=wire, timeout=http_timeout)
     chain = head.health()
