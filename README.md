@@ -43,8 +43,11 @@ Este repo es también el second brain del proyecto (ver [Second brain](#second-b
 ## Instalar
 
 ```bash
-# Mac (Apple Silicon)
-pip install "split-lora[mlx] @ git+https://github.com/MauroTapia/shipba-persona-patch@main"
+# Mac (Apple Silicon). El Python de macOS es 3.9 y el paquete pide >= 3.10: usar uv, que trae su propio Python
+brew install uv
+uv tool install --python 3.12 "split-lora[mlx] @ git+https://github.com/MauroTapia/shipba-persona-patch@main"
+uv tool update-shell       # si `split-lora` no aparece en una terminal nueva
+# actualizar después:  uv tool upgrade split-lora
 # Linux / Kaggle con GPU
 pip install "split-lora[cuda] @ git+https://github.com/MauroTapia/shipba-persona-patch@main"
 # desarrollo (CPU)
@@ -52,7 +55,7 @@ pip install torch --index-url https://download.pytorch.org/whl/cpu && pip instal
 split-lora doctor          # mlx / torch / cuda / cloudflared, y ping a --next-url
 ```
 
-Instala desde `main`. Para el túnel: `brew install cloudflared` (Mac) o el binario de GitHub en Linux (el launcher de Kaggle lo baja solo).
+Instala desde `main`. `caffeinate` no busca en el PATH: usar `caffeinate -dims ~/.local/bin/split-lora share` (o `caffeinate -dims &` aparte). Para el túnel: `brew install cloudflared` (Mac) o el binario de GitHub en Linux (el launcher de Kaggle lo baja solo).
 
 ## CLI
 

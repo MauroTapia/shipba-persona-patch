@@ -93,7 +93,7 @@ Smoke test del flujo con el toy (segundos): mismo agent en Mauro y `split-lora p
 | Síntoma (flujo agent) | Qué hacer |
 | --- | --- |
 | `pull abortado: ... lease rejected` | Alguien tocó Rechazar. Los demás leases se liberan solos; volver a correr `pull`. |
-| `busy peers: ... is ready` | Quedó un lease de una corrida anterior: Revocar en el Gadget, o `curl -X POST -H "Authorization: Bearer $SPLIT_LORA_TOKEN" -H 'Content-Type: application/json' -d '{}' http://mauro-mac.local:8788/lease/release`. |
+| `busy peers: ... is ready` | Quedó un lease de una corrida anterior (`pull --keep-leases`, o un coordinador que se cayó): Revocar en el Gadget de esa máquina, o esperar a que venza (`share --lease-ttl`, 10 min sin actividad). Por la red solo lo puede liberar quien lo pidió. |
 | `OOM: ... missing X GiB` | Donar más memoria (slider / `--max-mem`), sumar un nodo o usar `--cuts` distinto. |
 | El Gadget responde 403 | Solo se abre desde la misma Mac (`127.0.0.1`), nunca por la red ni por el túnel. |
 
@@ -102,8 +102,9 @@ Smoke test del flujo con el toy (segundos): mismo agent en Mauro y `split-lora p
 ## 0 · Antes (una vez por máquina)
 
 ```bash
-# Macs
-pip install "split-lora[mlx] @ git+https://github.com/MauroTapia/shipba-persona-patch@main"
+# Macs (uv trae Python 3.12; el de macOS es 3.9 y no alcanza)
+brew install uv
+uv tool install --python 3.12 "split-lora[mlx] @ git+https://github.com/MauroTapia/shipba-persona-patch@main"
 brew install cloudflared          # solo si Mauro va a necesitar túnel (ver troubleshooting)
 split-lora doctor                 # tiene que decir mlx con metal: true
 ```
