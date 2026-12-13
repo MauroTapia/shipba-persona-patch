@@ -43,8 +43,11 @@ Este repo es también el second brain del proyecto (ver [Second brain](#second-b
 ## Instalar
 
 ```bash
-# Mac (Apple Silicon)
-pip install "split-lora[mlx] @ git+https://github.com/MauroTapia/shipba-persona-patch@main"
+# Mac (Apple Silicon). El Python de macOS es 3.9 y el paquete pide >= 3.10: usar uv, que trae su propio Python
+brew install uv
+uv tool install --python 3.12 "split-lora[mlx] @ git+https://github.com/MauroTapia/shipba-persona-patch@main"
+uv tool update-shell       # si `split-lora` no aparece en una terminal nueva
+# actualizar después:  uv tool upgrade split-lora
 # Linux / Kaggle con GPU
 pip install "split-lora[cuda] @ git+https://github.com/MauroTapia/shipba-persona-patch@main"
 # desarrollo (CPU)
@@ -52,7 +55,7 @@ pip install torch --index-url https://download.pytorch.org/whl/cpu && pip instal
 split-lora doctor          # mlx / torch / cuda / cloudflared, y ping a --next-url
 ```
 
-Instala desde `main`. Para el túnel: `brew install cloudflared` (Mac) o el binario de GitHub en Linux (el launcher de Kaggle lo baja solo).
+Instala desde `main`. `caffeinate` no busca en el PATH: usar `caffeinate -dims ~/.local/bin/split-lora share` (o `caffeinate -dims &` aparte). Para el túnel: `brew install cloudflared` (Mac) o el binario de GitHub en Linux (el launcher de Kaggle lo baja solo).
 
 ## CLI
 
@@ -64,11 +67,11 @@ Instala desde `main`. Para el túnel: `brew install cloudflared` (Mac) o el bina
 | `split-lora generate --layers 0:K --next-url URL --token T --prompt "..." [--load-adapters DIR] [--no-cache]` | Greedy partido en la cadena, con KV cache por stage (`--no-cache` recalcula todo; mismo resultado, más lento). |
 | `split-lora doctor [--next-url URL --token T]` | Backends disponibles y `/health` de toda la cadena hacia adelante. |
 | `split-lora setup [--token T] [--name N] [--mem 8]` | Una vez por máquina: guarda el token compartido (y el nombre) en `~/.config/split-lora/config.json`, fuera del repo. La primera máquina lo genera; las demás corren `setup --token <ese>`. Después ningún comando necesita `--token`. |
-| `split-lora share [--mem 8] [--model-cache DIR] [--auto-approve] [--tunnel]` | **Dar:** queda esperando pedidos y pregunta en la misma terminal (Enter acepta, un número limita los GiB, `n` rechaza). Es `agent` con defaults; el Gadget sigue disponible para revocar. |
+| `split-lora share [--mem 8] [--model-cache DIR] [--auto-approve] [--tunnel]` | **Dar:** queda esperando pedidos y pregunta en la misma terminal En la terminal muestra un panel en vivo (estado, memoria donada, tramo, pasos): sin pedido, `+`/`-` cambian cuánto ofrecés; con un pedido, `+`/`-` cambian cuánto le das, `a` acepta y `n` rechaza; `r` revoca, `q` sale; Enter no hace nada. El panel muestra la última tecla recibida. Para fijar la oferta al arrancar: `share --mem 12` (o `setup --mem 12`, que queda guardado). En Mac suma un ícono en la barra de menú (`SL ◌` / `SL ⚠ 8G` / `SL ● 8G`) desde el que también se acepta, rechaza o revoca, y una notificación cuando llega un pedido. `--popup` agrega un diálogo nativo; `--no-tui`, `--no-menubar` los apagan. Es `agent` con defaults; el Gadget sigue disponible para revocar. |
 | `split-lora pull mauro-mac.local https://x.trycloudflare.com [--toy \| --train-data F] [--prompt "..."]` | **Pedir:** las máquinas van en orden de cadena, como argumentos. Avisa a quién le falta aceptar. |
 | `split-lora agent --name N --max-mem 8 --backend mlx\|cuda [--auto-approve] [--model-cache DIR] [--open-gadget] [--tunnel]` | Peer en standby que dona memoria. Gadget en `http://127.0.0.1:PORT/ui`. Al aceptar un pedido monta el tramo asignado en el mismo puerto. |
 | `split-lora plan --model qwen3.8-27b --nodes "smoke:8G:mlx,mauro:8G:mlx,kaggle:24G:cuda" [--peers URLs --my-mem 8] [--cuts 21,42] [--json]` | Auto-slicer por memoria: capas por nodo, descarga y pico estimados. Sale con código 1 si no entra (dice qué nodo y cuántos GiB faltan). |
-| `split-lora pull --peers URL1,URL2 --my-mem 8 [--toy \| --model M --train-data F] [--prompt "..."] [--release-after]` | Coordinador: pide memoria, espera el OK en cada Gadget, re-planifica con lo concedido, monta la cadena, entrena y genera en el mismo corte. |
+| `split-lora pull --peers URL1,URL2 --my-mem 8 [--toy \| --model M --train-data F] [--prompt "..."] [--keep-leases]` | Coordinador: pide memoria, espera el OK en cada Gadget, re-planifica con lo concedido, monta la cadena, entrena y genera en el mismo corte. Al terminar (o con Ctrl-C) libera los tramos; `--keep-leases` los deja montados hasta el `--lease-ttl` de cada peer. |
 | `split-lora runbook [--flow manual\|pull] [--preset qwen27b-3node\|qwen27b-2node\|toy-3node\|toy-2node] [--relay-host H] [--gpu-url URL] [--cut ...] [--names ...]` | Imprime el comando de cada máquina, en el orden en que tienen que arrancar: `manual` = `serve`/`train` con capas fijas, `pull` = agents + coordinador. Valida que el corte encadene. |
 | `split-lora status [--next-url URL] [--watch 2]` | Tabla de la cadena: máquina, backend, capas, pasos aplicados, salteados, memoria. `--watch` para la pantalla de costado. |
 | `split-lora rehearse [--steps 30]` | La cadena de 3 stages entera en esta máquina con el modelo toy (último en torch, medio en MLX). Ensayo y fallback offline. |

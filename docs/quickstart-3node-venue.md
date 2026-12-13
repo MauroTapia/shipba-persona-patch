@@ -53,7 +53,7 @@ split-lora share
 split-lora pull mauro-mac.local --toy --steps 10 --prompt hola
 ```
 
-**Habilitar:** en la terminal de `share` aparece `Smoke pide 8 GiB … ¿Aceptar?` (y la notificación de macOS). Enter acepta, un número limita los GiB, `n` rechaza. `pull` avisa a quién está esperando. Por default cada máquina ofrece la mitad de su memoria (`--mem` o `setup --mem` lo cambian). Probado con el toy en una sola Mac; entre dos Macs y con el 27B todavía no.
+**Habilitar:** en la terminal de `share` aparece `Smoke pide 8 GiB … ¿Aceptar?` (y la notificación de macOS). En el panel de `share`: `a` acepta, `+`/`-` cambian los GiB, `n` rechaza (con `--no-tui`: `s`, un número o `n`). Enter no acepta nunca, y lo que se tipeó antes del pedido se descarta. En Mac también se responde desde el ícono **SL** de la barra de menú (`SL ⚠ 8G` cuando hay un pedido), que llega con `split-lora[mlx]`. La pregunta muestra modelo, capas, cuánto baja a disco y el pico estimado. `pull` avisa a quién está esperando. Por default cada máquina ofrece la mitad de su memoria (`--mem` o `setup --mem` lo cambian). Probado con el toy en una sola Mac; entre dos Macs y con el 27B todavía no.
 
 ## Flujo nuevo: agent + pull (recomendado)
 
@@ -84,7 +84,7 @@ Qué pasa:
 2. Manda el pedido; en la Mac de Mauro salta la notificación y el Gadget muestra **INCOMING PULL REQUEST**. Mauro mueve el slider (memoria a donar) y toca **Aceptar** (o **Rechazar**). Kaggle acepta solo.
 3. `pull` re-planifica con la memoria **concedida**, le asigna el tramo a cada peer (el último primero), y cada uno usa su slice de `--model-cache` si coinciden las capas o baja **solo** ese tramo. El Gadget muestra **FETCHING SLICE** con barra de progreso y después **SERVING STAGE n** / **TRAINING**.
 4. Entrena desde Stage 0 con tabla en vivo (loss, fwd/red/bwd ms) y genera con el prompt **sobre el mismo corte**.
-5. Mauro puede tocar **Soltar memoria (Revocar)** en cualquier momento: se desmonta el tramo y se libera la memoria. `--release-after` libera todo al final.
+5. Mauro puede tocar **Soltar memoria (Revocar)** en cualquier momento: se desmonta el tramo y se libera la memoria. `pull` libera todo al final, y también si se corta con Ctrl-C o falla (`--keep-leases` deja los tramos montados). Un lease sin actividad del que lo pidió vence solo a los 10 minutos (`share --lease-ttl`).
 
 `--cuts 21,42` fuerza el corte de la tabla de abajo para reusar los tramos ya bajados con `fetch` (en `~/models`). Sin `--cuts`, el planner elige el corte según la memoria; `split-lora plan` muestra cuánto baja y el pico estimado de cada nodo antes de pedir nada.
 
@@ -93,7 +93,7 @@ Smoke test del flujo con el toy (segundos): mismo agent en Mauro y `split-lora p
 | Síntoma (flujo agent) | Qué hacer |
 | --- | --- |
 | `pull abortado: ... lease rejected` | Alguien tocó Rechazar. Los demás leases se liberan solos; volver a correr `pull`. |
-| `busy peers: ... is ready` | Quedó un lease de una corrida anterior: Revocar en el Gadget, o `curl -X POST -H "Authorization: Bearer $SPLIT_LORA_TOKEN" -H 'Content-Type: application/json' -d '{}' http://mauro-mac.local:8788/lease/release`. |
+| `busy peers: ... is ready` | Quedó un lease de una corrida anterior (`pull --keep-leases`, o un coordinador que se cayó): Revocar en el Gadget de esa máquina, o esperar a que venza (`share --lease-ttl`, 10 min sin actividad). Por la red solo lo puede liberar quien lo pidió. |
 | `OOM: ... missing X GiB` | Donar más memoria (slider / `--max-mem`), sumar un nodo o usar `--cuts` distinto. |
 | El Gadget responde 403 | Solo se abre desde la misma Mac (`127.0.0.1`), nunca por la red ni por el túnel. |
 
@@ -102,8 +102,9 @@ Smoke test del flujo con el toy (segundos): mismo agent en Mauro y `split-lora p
 ## 0 · Antes (una vez por máquina)
 
 ```bash
-# Macs
-pip install "split-lora[mlx] @ git+https://github.com/MauroTapia/shipba-persona-patch@main"
+# Macs (uv trae Python 3.12; el de macOS es 3.9 y no alcanza)
+brew install uv
+uv tool install --python 3.12 "split-lora[mlx] @ git+https://github.com/MauroTapia/shipba-persona-patch@main"
 brew install cloudflared          # solo si Mauro va a necesitar túnel (ver troubleshooting)
 split-lora doctor                 # tiene que decir mlx con metal: true
 ```

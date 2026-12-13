@@ -12,7 +12,8 @@ license = { text = "MIT" }
 dependencies = ["numpy>=1.26", "rich>=13"]
 
 [project.optional-dependencies]
-mlx = ["mlx>=0.30", "mlx-lm>=0.30", "transformers>=4.48"]
+mlx = ["mlx>=0.30", "mlx-lm>=0.30", "transformers>=4.48", "rumps>=0.4; platform_system == 'Darwin'"]
+menubar = ["rumps>=0.4; platform_system == 'Darwin'"]
 cuda = [
   "torch>=2.2",
   "transformers>=4.57",

@@ -385,32 +385,119 @@ def _default_mem_backend() -> str:
     return "mlx" if platform.system() == "Darwin" else "cuda"
 
 
-def _watch_agent(ag, ui: UI, prompt: bool) -> None:
-    """Foreground loop of an agent: narrate every state change and, on a terminal, approve or reject right here."""
+YES = ("s", "si", "sí", "y", "yes")
+NO = ("n", "no")
+
+
+def parse_approval(ans: str, top: float) -> float | bool | None:
+    """Answer to "¿Aceptar?": GiB to give, ``False`` to reject, ``None`` to ask again.
+
+    Only an explicit yes or a positive number gives memory. Enter, typos and anything else never do:
+    a stray keystroke must not hand the machine to someone."""
+    a = ans.strip().lower()
+    if a in YES:
+        return top
+    if a in NO:
+        return False
+    m = re.fullmatch(r"(\d+(?:[.,]\d+)?)\s*(?:gib|gb|g)?", a)
+    if m:
+        gb = float(m.group(1).replace(",", "."))
+        return gb if gb > 0 else None
+    return None
+
+
+def _flush_stdin() -> None:
+    """Drop keystrokes typed before the question (a stray Enter would otherwise answer it)."""
+    try:
+        import termios
+
+        termios.tcflush(sys.stdin.fileno(), termios.TCIFLUSH)
+    except Exception:
+        pass
+
+
+def _show_request(ls: dict, ui: UI) -> None:
+    extra = []
+    if ls.get("proposed_layers"):
+        a, b = ls["proposed_layers"]
+        extra.append(f"capas {a}:{b}")
+    if ls.get("est_download_gb"):
+        extra.append(f"baja ~{ls['est_download_gb']:g} GB a disco")
+    if ls.get("est_peak_gb"):
+        extra.append(f"pico estimado {ls['est_peak_gb']:g} GiB")
+    ui.line(f"\n[bold yellow]Pedido de memoria[/bold yellow] · [bold]{ui.esc(ls['requester'])}[/bold] pide {ls['requested_mem_gb']:g} GiB para "
+            f"[bold]{ui.esc(ls['model'])}[/bold] ({ui.esc(ls['job_type'])})" + (f"\n  {ui.esc(' · '.join(extra))}" if extra else ""))
+
+
+def _await_answer(ag, lease_id: str, top: float, ui: UI, prompt: bool, use_popup: bool) -> tuple[float | bool | None, str]:
+    """Wait for this machine's answer from the terminal line or the macOS dialog, whichever comes first.
+    (None, "") if the lease got settled elsewhere (Gadget, requester gave up, TTL)."""
+    import select
+
+    pop = None
+    if use_popup:
+        from .popup import ApprovalPopup
+
+        pop = ApprovalPopup(ag.lease, top)
+    ask = f"  ¿Aceptar? [s = dar {top:g} GiB / un número = dar esos GiB / n = rechazar] "
+    if prompt:
+        _flush_stdin()  # keystrokes typed before the question never answer it
+        print(ask, end="", flush=True)
+    try:
+        while ag.lease is not None and ag.lease["lease_id"] == lease_id and ag.lease["status"] == "pending":
+            if pop is not None and (r := pop.poll()) is not None:
+                if prompt:
+                    print()
+                return r, "pop-up"
+            if prompt and select.select([sys.stdin], [], [], 0.2)[0]:
+                line = sys.stdin.readline()
+                if not line:  # EOF: stop reading the terminal, the dialog / Gadget can still answer
+                    prompt = False
+                    continue
+                r = parse_approval(line, top)
+                if r is not None:
+                    return r, "terminal"
+                ui.line("  [dim]Respondé s, n o un número de GiB.[/dim]")
+                print(ask, end="", flush=True)
+            elif not prompt:
+                time.sleep(0.2)
+        if prompt:
+            print()
+        return None, ""
+    finally:
+        if pop is not None:
+            pop.close()
+
+
+def _watch_agent(ag, ui: UI, prompt: bool, use_popup: bool = False) -> None:
+    """Foreground loop of an agent (plain mode): narrate every state change and approve or reject from
+    the terminal line and/or the macOS dialog."""
     from .agent import LeaseError
 
     labels = {"approved": "aprobado, esperando el corte", "fetching": "cargando su tramo …", "ready": "tramo montado, listo", "training": "sirviendo pasos",
               "idle": "libre, esperando pedidos"}
     seen = asked = None
+    ended = None
     while True:
         time.sleep(0.3)
         ls, state = ag.lease, ag.current_state()
-        if prompt and ls and ls["status"] == "pending" and ls["lease_id"] != asked:
+        if ls and ls["status"] in ("expired", "released", "revoked") and (ls["lease_id"], ls["status"]) != ended:
+            ended = (ls["lease_id"], ls["status"])
+            why = {"expired": "venció (sin actividad del que pidió)", "released": "liberado por el que pidió", "revoked": "revocado"}[ls["status"]]
+            ui.line(f"  [dim]{time.strftime('%H:%M:%S')}[/dim]  lease de {ui.esc(ls.get('requester'))} {why}; memoria libre")
+        if (prompt or use_popup) and ls and ls["status"] == "pending" and ls["lease_id"] != asked:
             asked = ls["lease_id"]
-            top = min(ls["requested_mem_gb"], ag.max_mem_gb)
-            ui.line(f"\n[bold yellow]Pedido de memoria[/bold yellow] · [bold]{ui.esc(ls['requester'])}[/bold] pide {ls['requested_mem_gb']:g} GiB para {ui.esc(ls['model'])} ({ui.esc(ls['job_type'])})")
-            ans = input(f"  ¿Aceptar? [S = dar {top:g} GiB / un número = dar esos GiB / n = rechazar] ").strip().lower()
+            _show_request(ls, ui)
+            ans, via = _await_answer(ag, asked, min(ls["requested_mem_gb"], ag.max_mem_gb), ui, prompt, use_popup)
             try:
-                if ans in ("n", "no"):
-                    ag.reject(asked, "rejected from the terminal")
-                    ui.line("  [red]Rechazado.[/red]")
+                if ans is None:
+                    ui.line("  [dim]Respondido en otro lado (Gadget), o el pedido se canceló.[/dim]")
+                elif ans is False:
+                    ag.reject(asked, f"rejected from the {via}")
+                    ui.line(f"  [red]Rechazado[/red] ({via}).")
                 else:
-                    try:
-                        gb = float(ans.replace("gib", "").replace("gb", "").replace("g", "")) if ans not in ("", "s", "si", "sí", "y", "yes") else top
-                    except ValueError:
-                        gb = top
-                    ui.line(f"  [green]Aceptado:[/green] {ag.approve(asked, gb)['granted_mem_gb']:g} GiB.")
-            except LeaseError as exc:  # answered from the Gadget meanwhile, or the requester gave up
+                    ui.line(f"  [green]Aceptado[/green] ({via}): {ag.approve(asked, ans)['granted_mem_gb']:g} GiB.")
+            except LeaseError as exc:  # answered from the Gadget meanwhile, the requester gave up, or it expired
                 ui.line(f"  [dim]{ui.esc(exc)}[/dim]")
             continue
         key = (state, tuple(ls["assigned_layers"]) if ls and ls.get("assigned_layers") else None)
@@ -428,7 +515,8 @@ def cmd_agent(a: argparse.Namespace) -> None:
     ui = UI(plain=a.plain)
     name, mem = _my_name(a.name), _my_mem(a.max_mem, a.backend)
     try:
-        ag = ResourceAgent(name, mem, a.backend, tok, a.host, a.port, model_cache=a.model_cache, auto_approve=a.auto_approve, save_dir=a.save_dir).start()
+        ag = ResourceAgent(name, mem, a.backend, tok, a.host, a.port, model_cache=a.model_cache, auto_approve=a.auto_approve, save_dir=a.save_dir,
+                           lease_ttl_s=a.lease_ttl).start()
     except OSError as exc:
         raise SystemExit(f"cannot listen on port {a.port} ({exc}). Is another `split-lora share` running here? Use --port.") from None
     gadget = f"http://127.0.0.1:{ag.port}/ui"
@@ -452,12 +540,27 @@ def cmd_agent(a: argparse.Namespace) -> None:
         bar = "=" * 72
         print(f"\n{bar}\n  Agent {name} public URL:  {url}\n  coordinator uses:  split-lora pull {url}\n{bar}\n", flush=True)
         ui.json({"tunnel_url": url})
-    ui.line("  [green]●[/green] libre, esperando pedidos …  (Ctrl-C para dejar de compartir)")
+    from . import menubar, popup
+
+    use_popup = a.popup and not a.auto_approve and popup.available()
+    bar_proc = menubar.spawn(ag.port) if (not a.no_menubar and menubar.available()) else None
+    if bar_proc is not None:
+        ui.line("  [dim]Ícono en la barra de menú: desde ahí también se acepta, rechaza o revoca.[/dim]")
+    tui = ui.rich and sys.stdin.isatty() and sys.stdout.isatty() and not a.no_tui
+    if not tui:
+        ui.line("  [green]●[/green] libre, esperando pedidos …  (Ctrl-C para dejar de compartir)")
     try:
-        _watch_agent(ag, ui, prompt)
+        if tui:
+            from .share_tui import run as run_tui
+
+            run_tui(ag, ui, (lan or [gadget[:-3]])[0], use_popup)
+        else:
+            _watch_agent(ag, ui, prompt, use_popup)
     except (KeyboardInterrupt, EOFError):
         pass
     finally:
+        if bar_proc is not None:
+            bar_proc.terminate()
         if tunnel:
             tunnel.stop()
         ag.stop()
@@ -533,7 +636,7 @@ def cmd_pull(a: argparse.Namespace) -> None:
             model=a.model, toy=a.toy, my_name=_my_name(a.my_name), my_model_dir=a.my_model_dir, train_data=a.train_data, eval_data=a.eval_data,
             steps=a.steps, lr=a.lr, batch=a.batch, seq=a.seq, max_len=a.max_len, grad_accum=a.grad_accum, schedule=a.schedule, warmup=a.warmup,
             prompt=a.prompt, max_new_tokens=a.max_new_tokens, wire=a.wire, approve_timeout=a.approve_timeout, ready_timeout=a.ready_timeout,
-            save_adapters=a.save_adapters, release_after=a.release_after, cuts=planner.parse_cuts(a.cuts), toy_n_layers=a.toy_n_layers,
+            save_adapters=a.save_adapters, release_after=not a.keep_leases, cuts=planner.parse_cuts(a.cuts), toy_n_layers=a.toy_n_layers,
             requested_mem=planner.parse_mem(a.request_mem) if a.request_mem else None, http_timeout=a.timeout, ui=ui,
         )
     except (PullError, planner.PlanError) as exc:
@@ -787,6 +890,11 @@ def _add_agent_args(ag: argparse.ArgumentParser) -> None:
     ag.add_argument("--model-cache", default=None, help="dir with slices from `split-lora fetch` (reused if layers match; else fetched here)")
     ag.add_argument("--save-dir", default="adapters", help="where this stage saves adapters when stage 0 asks")
     ag.add_argument("--auto-approve", action="store_true", help="approve every pull with min(requested, --max-mem)")
+    ag.add_argument("--no-tui", action="store_true", help="line-by-line output instead of the live terminal panel")
+    ag.add_argument("--no-menubar", action="store_true", help="macOS: don't show the menu bar icon")
+    ag.add_argument("--popup", action="store_true", help="macOS: also ask with a native dialog when a request arrives")
+    ag.add_argument("--lease-ttl", type=float, default=600.0,
+                    help="seconds without activity from the requester (status polls, steps) before a lease expires and the memory is freed; 0 = never")
     ag.add_argument("--open-gadget", action="store_true", help="macOS: open the Gadget in the browser")
     ag.add_argument("--tunnel", action="store_true", help="also open a cloudflared quick tunnel and print its URL")
     ag.add_argument("--token", default=None)
@@ -908,7 +1016,8 @@ def build_parser() -> argparse.ArgumentParser:
     pu.add_argument("--ready-timeout", type=float, default=3600.0)
     pu.add_argument("--timeout", type=float, default=900.0, help="HTTP timeout per hop, seconds")
     pu.add_argument("--save-adapters", default=None)
-    pu.add_argument("--release-after", action="store_true", help="release every peer's lease at the end")
+    pu.add_argument("--release-after", action="store_true", help="(default now) release every peer's lease at the end")
+    pu.add_argument("--keep-leases", action="store_true", help="leave the slices mounted at the end (they still expire after each peer's --lease-ttl)")
     pu.add_argument("--json-out", default=None, help="write the result (plans, losses, generation) to this file")
     pu.add_argument("--token", default=None)
     pu.add_argument("--plain", action="store_true")
