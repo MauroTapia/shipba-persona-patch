@@ -14,105 +14,134 @@ import contextlib
 import select
 import sys
 import time
-from typing import Any
 
 from .agent import LeaseError
 
-BADGES = {
-    "idle": ("LIBRE · esperando pedidos", "bold white on grey23"),
-    "pending_approval": ("PEDIDO ENTRANTE", "bold black on yellow"),
-    "approved": ("APROBADO · esperando el corte", "bold black on green"),
-    "fetching": ("BAJANDO TRAMO", "bold white on magenta"),
-    "ready": ("SIRVIENDO STAGE", "bold black on cyan"),
-    "training": ("ENTRENANDO", "bold black on bright_green"),
-    "error": ("ERROR", "bold white on red"),
-}
+# One accent, as in the design system (signal): it lights up only when someone asks for memory.
+INK, DIM, FAINT, SIGNAL, BAD = "#EDEBE4", "#8E8A80", "#3A3936", "#FF6B33", "#FF5C5C"
 ACTIVE = ("approved", "fetching", "ready")
-EVENT_ES = {"pull request": "pedido", "approved": "aprobado", "rejected": "rechazado", "commit": "tramo asignado", "ready": "tramo montado",
-            "released": "liberado", "revoked": "revocado", "expired": "vencido", "error": "error"}
+JOB_ES = {"train": "entrenar", "infer": "generar", "train+infer": "entrenar y generar"}
 
 
-def _bar(frac: float, color: str, width: int = 28):
-    """Filled part in ``color``, empty part dim: an empty bar must not look full."""
+def _gb(x) -> str:
+    """Spanish decimal comma, no trailing zeros: 4.5 -> '4,5', 8.0 -> '8'."""
+    return f"{float(x):g}".replace(".", ",")
+
+
+def _layers(lay) -> str:
+    """Half-open [a, b) as people read it: 21:42 -> 'capas 21–41'."""
+    a, b = (int(v) for v in (lay.split(":") if isinstance(lay, str) else lay))
+    return f"capas {a}–{b - 1}"
+
+
+def _bar(frac: float, color: str, width: int = 24):
+    """Filled part in ``color``, empty part faint: an empty bar must not look full."""
     from rich.text import Text
 
     frac = max(0.0, min(1.0, frac))
     full = int(round(frac * width))
-    return Text.assemble(("█" * full, color), ("·" * (width - full), "grey35"))
+    return Text.assemble(("█" * full, color), ("·" * (width - full), FAINT))
+
+
+def _memory_bar(lent: float, offered: float, hw: float, width: int = 32):
+    """One bar: lent (solid), offered but not lent (shaded), the rest (dotted)."""
+    from rich.text import Text
+
+    a = int(round(min(lent, hw) / hw * width))
+    b = max(0, int(round(min(offered, hw) / hw * width)) - a)
+    return Text.assemble(("█" * a, INK), ("▒" * b, DIM), ("·" * (width - a - b), FAINT))
+
+
+def _event_line(e: dict) -> str:
+    m = e.get("msg")
+    if m == "pull request":
+        return f"{e.get('requester', '?')} pidió {_gb(e.get('requested_mem_gb', 0))} GiB"
+    if m == "approved":
+        who = "aceptado solo (auto)" if e.get("by") == "auto" else "aceptaste"
+        return f"{who} {_gb(e.get('granted_mem_gb', 0))} GiB"
+    if m == "commit":
+        return f"te tocaron las {_layers(e['layers'])}" if e.get("layers") else "te asignaron un tramo"
+    if m == "ready":
+        return f"tramo listo · stage {e.get('stage', '?')}"
+    return {"rejected": "rechazaste el pedido", "released": "devolviste la memoria", "revoked": "devolviste la memoria",
+            "expired": "la memoria volvió sola (nadie la usó)", "error": f"error: {e.get('error', '')}"}.get(m, str(m))
 
 
 def render(st: dict, sel_gb: float | None, addr: str, note: str = "", now: float | None = None, last_key: str = ""):
     """Pure: ``ResourceAgent.local_state()`` -> rich renderable. ``sel_gb``: GiB picked for the pending request."""
     from rich.console import Group
-    from rich.panel import Panel
-    from rich.table import Table
     from rich.text import Text
 
-    now = now or time.time()
-    info, ls = st["info"], st["lease"]
+    info, ls = st["info"], st["lease"] or {}
     L = info.get("lease") or {}
     state = info["state"]
-    label, style = BADGES.get(state, (state.upper(), "bold"))
-    if state == "ready" and ls.get("stage") is not None:
-        label += f" {ls['stage']}"
-
-    head = Text.assemble((f" {label} ", style), "  ", (f"{info['name']}", "bold"), f" · {info['backend']} · v{info['version']}")
-
     hw = float(info.get("hw_mem_gb") or info.get("max_mem_gb") or 1)
-    donated = float(ls.get("granted_mem_gb") or 0) if ls.get("status") in ACTIVE else 0.0
-    mem = Table.grid(padding=(0, 1))
-    mem.add_column(style="dim", width=10)
-    mem.add_column()
-    mem.add_row("Donando", Text.assemble(_bar(donated / hw, "green"), f"  {donated:g} / {hw:g} GiB"))
-    hint = ("   + / - para cambiar", "dim") if state == "idle" else ""
-    mem.add_row("Ofrece", Text.assemble(_bar(float(info["max_mem_gb"]) / hw, "blue"), f"  hasta {info['max_mem_gb']:g} GiB", hint))
+    lent = float(ls.get("granted_mem_gb") or 0) if ls.get("status") in ACTIVE else 0.0
+    who = L.get("requester", "?")
 
-    parts: list[Any] = [head, Text(""), mem]
+    parts: list = [Text.assemble(("split-lora share", f"bold {INK}"), (f"   {info['name']} · {info['backend']} · {_gb(hw)} GB", DIM)), Text("")]
+
+    def keys(*pairs):
+        t = Text("  ")
+        for k, what in pairs:
+            t.append(k, style=f"bold {INK}")
+            t.append(f" {what}     ", style=DIM)
+        return t
 
     if state == "pending_approval":
-        req = Table.grid(padding=(0, 1))
-        req.add_column(style="dim", width=10)
-        req.add_column()
-        req.add_row("Pide", Text.assemble((str(L.get("requester", "?")), "bold"), f"  {L.get('requested_mem_gb', 0):g} GiB"))
-        req.add_row("Modelo", f"{L.get('model', '?')} ({L.get('job_type', '')})")
+        detail = [f"para {JOB_ES.get(L.get('job_type'), L.get('job_type', ''))} {L.get('model', '?')}".strip()]
         if L.get("proposed_layers"):
-            req.add_row("Capas", "%d:%d" % tuple(L["proposed_layers"]))
+            detail.append(_layers(L["proposed_layers"]))
         if L.get("est_download_gb"):
-            req.add_row("Disco", f"~{L['est_download_gb']:g} GB a bajar")
+            detail.append(f"baja ~{_gb(L['est_download_gb'])} GB")
         if L.get("est_peak_gb"):
-            req.add_row("Pico", f"{L['est_peak_gb']:g} GiB estimado")
-        req.add_row("Darle", Text(f"{sel_gb:g} GiB" if sel_gb is not None else "-", style="bold yellow"))
-        parts += [Text(""), Panel(req, title="pedido de memoria", border_style="yellow"),
-                  Text.assemble(("  a", "bold green"), " aceptar   ", ("n", "bold red"), " rechazar   ", ("+ / -", "bold"), " cambiar GiB")]
-    elif ls.get("status") in ACTIVE:
-        cur = Table.grid(padding=(0, 1))
-        cur.add_column(style="dim", width=10)
-        cur.add_column()
-        cur.add_row("Para", f"{L.get('requester', '?')} · {L.get('model', '?')}")
+            detail.append(f"pico ~{_gb(L['est_peak_gb'])} GiB")
+        give = f"{_gb(sel_gb)} GiB" if sel_gb is not None else "-"
+        parts += [Text.assemble(("⚠ ", SIGNAL), (f"{who} te pide {_gb(L.get('requested_mem_gb', 0))} GiB", f"bold {SIGNAL}")),
+                  Text("  " + " · ".join(detail), style=DIM), Text(""),
+                  Text.assemble(("  darle   ", DIM), (give, f"bold {INK}"), ("   + / − para cambiar", DIM)), Text(""),
+                  keys(("a", "aceptar"), ("n", "rechazar"))]
+    elif state in ("approved", "fetching", "ready", "training") or ls.get("status") in ACTIVE:
+        head = f"aceptaste {_gb(lent)} GiB para {who}" if state == "approved" else f"prestando {_gb(lent)} GiB a {who}"
+        detail = [str(L.get("model", "?"))]
         if ls.get("assigned_layers"):
-            cur.add_row("Tramo", "capas %d:%d · stage %s" % (*ls["assigned_layers"], ls.get("stage")))
+            detail += [_layers(ls["assigned_layers"]), f"stage {ls.get('stage')}"]
+        elif state == "approved":
+            detail.append("esperando el corte")
+        parts += [Text.assemble(("● ", INK), (head, f"bold {INK}")), Text("  " + " · ".join(detail), style=DIM), Text("")]
         if ls.get("status") == "fetching":
             p = float(ls.get("fetch_progress") or 0)
-            cur.add_row("Bajando", Text.assemble(_bar(p, "magenta"), f"  {p:.0%}"))
-        cur.add_row("Pasos", str(info.get("steps_served", 0)))
-        parts += [Text(""), Panel(cur, title="prestando", border_style="cyan")]
+            tail = f"  {p:.0%}".replace("%", " %") + (f" de ~{_gb(L['est_download_gb'])} GB" if L.get("est_download_gb") else "")
+            parts.append(Text.assemble(("  bajando  ", DIM), _bar(p, SIGNAL), (tail, DIM)))
+        parts += [Text.assemble(("  pasos    ", DIM), (str(info.get("steps_served", 0)), INK)), Text(""),
+                  keys(("r", "devolver la memoria"), ("q", "salir"))]
+    elif state == "error":
+        why = ls.get("error") or next((e.get("error") for e in reversed(st.get("events") or []) if e.get("msg") == "error"), "")
+        parts += [Text.assemble(("✕ ", BAD), ("algo falló", f"bold {BAD}"))]
+        if why:
+            parts.append(Text("  " + str(why)[:200], style=INK))
+        parts += [Text(""), keys(("r", "limpiar y liberar"), ("q", "salir"))]
+    else:
+        parts += [Text.assemble(("◌ ", DIM), ("libre · esperando pedidos", f"bold {INK}")),
+                  Text.assemble(("  para que te pidan: ", DIM), (addr, INK)), Text(""),
+                  keys(("+ / −", "cambiar cuánto ofrecés"), ("q", "salir"))]
 
+    if note:
+        parts += [Text(""), Text("  " + note, style=f"italic {INK}")]
+
+    offered = float(info.get("max_mem_gb") or 0)
+    summary = f"  prestás {_gb(lent)} de {_gb(hw)} GiB" if lent else f"  ofrecés hasta {_gb(offered)} de {_gb(hw)} GiB"
+    parts += [Text(""), Text("─" * 72, style=FAINT), Text.assemble(("memoria  ", DIM), _memory_bar(lent, offered, hw), (summary, DIM))]
     ev = st.get("events") or []
     if ev:
-        log = Text()
-        for e in ev[-6:]:
-            extra = " ".join(f"{k}={v}" for k, v in e.items() if k not in ("t", "msg"))
-            log.append(time.strftime("%H:%M:%S", time.localtime(e["t"])), style="dim")
-            log.append(f"  {EVENT_ES.get(e['msg'], e['msg'])}  ")
-            log.append(extra + "\n", style="dim")
-        parts += [Text(""), log]
-
-    foot = Text.assemble(("  r", "bold"), " revocar   ", ("q", "bold"), " salir     ", (f"pull {addr}", "cyan"),
-                         (f"     tecla: {last_key}" if last_key else "     (todavía no llegó ninguna tecla)", "dim"))
-    if note:
-        parts += [Text(""), Text(note, style="italic")]
-    parts += [Text(""), foot]
-    return Panel(Group(*parts), title="split-lora share", subtitle=f"lease vence tras {info.get('lease_ttl_s', 0):.0f} s sin actividad", border_style="grey50")
+        for e in ev[-3:]:
+            parts.append(Text.assemble((time.strftime("%H:%M", time.localtime(e["t"])), FAINT), ("  " + _event_line(e), DIM)))
+    ttl = float(info.get("lease_ttl_s") or 0)
+    foot = f"si nadie la usa por {ttl / 60:g} min, la memoria vuelve sola" if ttl >= 60 else f"si nadie la usa por {ttl:.0f} s, la memoria vuelve sola"
+    if last_key:
+        foot += f"   ·   última tecla: {last_key}"
+    parts.append(Text(foot, style=FAINT if not last_key else DIM))
+    return Group(*parts)
 
 
 @contextlib.contextmanager

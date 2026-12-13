@@ -420,16 +420,16 @@ def test_share_panel_renders_every_state(agents):
         con.print(render(_state(ag), sel, "http://x.local:8788"))
         return con.export_text(clear=True)
 
-    assert "LIBRE" in text()
+    assert "libre · esperando pedidos" in text()
     http("POST", ag.url() + "/lease/request", {"lease_id": "V1", "model": "toy", "toy": True, "requested_mem_gb": 6, "proposed_layers": [3, 6], "est_download_gb": 4.5})
     t = text(6.0)
-    assert "PEDIDO ENTRANTE" in t and "3:6" in t
-    assert "~4.5 GB a bajar" in t and "6 GiB" in t
+    assert "te pide 6 GiB" in t and "capas 3–5" in t
+    assert "baja ~4,5 GB" in t and "darle   6 GiB" in t
     http("POST", ag.url() + "/local/approve", {"lease_id": "V1", "granted_mem_gb": 6}, token=None)
     http("POST", ag.url() + "/lease/commit", {"lease_id": "V1", "stage": 1, "layers": "3:6", "last": True, "toy": True})
     wait_for(lambda: ag.lease["status"] == "ready")
     t = text()
-    assert "SIRVIENDO STAGE 1" in t and "capas 3:6" in t and "6 / 16 GiB" in t
+    assert "prestando 6 GiB" in t and "capas 3–5 · stage 1" in t and "prestás 6 de 16 GiB" in t
 
 
 # --------------------------------------------------------------------------- pull downloads its own slice while the peers fetch theirs
