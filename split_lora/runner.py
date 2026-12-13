@@ -53,11 +53,16 @@ def base_lr_of(seg) -> float:
     return seg.opt.param_groups[0]["lr"] if getattr(seg, "opt", None) is not None else seg.lr
 
 
-def train_loop(head, batch_fn, held: list, steps: int, grad_accum: int = 1, base_lr: float = 1e-2, schedule: str = "constant", warmup: int = 0, eval_every: int = 0, emit: Emit = log_json) -> dict:
-    """The stage-0 training loop. Returns a summary with per-micro-step losses and held-out loss before/after."""
+def train_loop(head, batch_fn, held: list, steps: int, grad_accum: int = 1, base_lr: float = 1e-2, schedule: str = "constant", warmup: int = 0, eval_every: int = 0,
+               emit: Emit = log_json, on_step: Callable[[int, list, float], None] | None = None, should_stop: Callable[[], bool] | None = None) -> dict:
+    """The stage-0 training loop. Returns a summary with per-micro-step losses and held-out loss before/after.
+
+    ``on_step(step, micro_stats, lr)`` gets the full stats of each optimizer step (with ``hops``);
+    ``should_stop()`` is checked after each step, so a stop never leaves a stage mid-accumulation.
+    """
     from .stages import cosine_lr
 
-    out: dict = {"losses": [], "eval_before": None, "eval_after": None}
+    out: dict = {"losses": [], "eval_before": None, "eval_after": None, "done_steps": 0}
 
     def ev() -> float:
         return sum(head.eval_loss(x, y) for x, y in held) / len(held)
@@ -68,15 +73,22 @@ def train_loop(head, batch_fn, held: list, steps: int, grad_accum: int = 1, base
     t_start = time.time()
     for s in range(steps):
         lr = cosine_lr(base_lr, s, steps, warmup) if schedule == "cosine" else base_lr
+        micros = []
         for m in range(grad_accum):
             ids, labels = batch_fn(s * grad_accum + m)
             st = head.train_micro(ids, labels, step=(m == grad_accum - 1), loss_scale=1.0 / grad_accum, lr=lr)
+            micros.append(st)
             out["losses"].append(st["loss"])
             emit({"step": s, "micro": m, "lr": lr, **{k: v for k, v in st.items() if k != "hops"}, "hops_ms": [h.get("server_ms") for h in st["hops"]]})
+        out["done_steps"] = s + 1
+        if on_step:
+            on_step(s, micros, lr)
         if held and eval_every and (s + 1) % eval_every == 0:
             emit({"eval": s + 1, "loss": ev()})
+        if should_stop and should_stop():
+            break
     out["seconds"] = round(time.time() - t_start, 1)
-    emit({"done_steps": steps, "opt_steps_stage0": head.opt_steps, "skipped_stage0": head.skipped, "seconds": out["seconds"]})
+    emit({"done_steps": out["done_steps"], "opt_steps_stage0": head.opt_steps, "skipped_stage0": head.skipped, "seconds": out["seconds"]})
     if held:
         out["eval_after"] = ev()
         emit({"eval": "after", "loss": out["eval_after"]})

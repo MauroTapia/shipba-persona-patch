@@ -503,5 +503,6 @@ class HFTorchSegment(TorchSegment):
         d = super().info()
         d.update(quant=self.quant, dtype=str(self.dtype).replace("torch.", ""), targets=list(self.targets), device=str(self.device))
         if torch.cuda.is_available():
-            d["cuda_peak_GiB"] = round(torch.cuda.max_memory_allocated() / 2**30, 3)
+            d["cuda_peak_GiB"] = round(sum(torch.cuda.max_memory_allocated(i) for i in range(torch.cuda.device_count())) / 2**30, 3)
+            d["gpus"] = [torch.cuda.get_device_name(i) for i in range(torch.cuda.device_count())]
         return d

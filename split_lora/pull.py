@@ -46,11 +46,11 @@ class Peer:
 
 
 def plan_table(ui: UI, plan: planner.Plan, title: str = "Plan de corte", extra: dict | None = None):
-    cols = ["Stage", "Node", "Backend", "Memory Budget", "Assigned Layers", "Est. Download GB", "Est. Peak RAM/VRAM", "Fits"]
+    cols = ["Stage", "Node", "Backend", "Memory", "Layers", "Download", "Peak", "Fits"]  # short headers: the whole table fits in 80 columns
     rows = []
     for s in plan.stages:
         fit = ("[green]yes[/green]" if s.fits else f"[red]NO (-{s.missing_gb:.2f} GiB)[/red]") if ui.rich else ("yes" if s.fits else f"NO (-{s.missing_gb:.2f} GiB)")
-        rows.append([s.stage, s.node, s.backend, f"{s.mem_budget_gb:g} GiB", f"{s.layers_str}  ({s.n_layers})", f"{s.est_download_gb:.2f}", f"{s.est_peak_gb:.2f} GiB", fit])
+        rows.append([s.stage, s.node, s.backend, f"{s.mem_budget_gb:g} GiB", f"{s.layers_str} ({s.n_layers})", f"{s.est_download_gb:.2f} GB", f"{s.est_peak_gb:.2f} GiB", fit])
     cap = f"{plan.model} · {plan.n_layers} capas · cortes {plan.cuts}" + ("" if plan.fits else f" · faltan {plan.missing_gb:.2f} GiB")
     return ui.make_table(title, cols, rows, styles={c: "right" for c in cols[3:7]}, caption=cap)
 
@@ -63,14 +63,14 @@ def _peer_table(ui: UI, peers: list[Peer], proposed: planner.Plan, title: str):
         st = by_name.get(p.url)
         status = p.status
         if status == "pending":
-            status = f"Esperando que {p.name} acepte en el Gadget..."
+            status = "esperando que acepte"
         elif status == "fetching":
             status = f"bajando tramo {p.progress:.0%}"
         if ui.rich and p.status in style:
             status = f"[{style[p.status]}]{status}[/{style[p.status]}]"
-        rows.append([p.name, p.url, p.info.get("backend", "?"), f"{p.info.get('max_mem_gb', '?')} GiB", st.layers_str if st else "-",
+        rows.append([p.name, p.url.split("://", 1)[-1], p.info.get("backend", "?"), f"{p.info.get('max_mem_gb', '?')} GiB", st.layers_str if st else "-",
                      f"{p.granted:g} GiB" if p.granted is not None else "-", status])
-    return ui.make_table(title, ["Peer", "URL", "Backend", "Offers", "Layers", "Granted", "Status"], rows)
+    return ui.make_table(title, ["Peer", "Address", "Backend", "Offers", "Layers", "Granted", "Status"], rows)
 
 
 def _release_all(peers: list[Peer], quiet: bool = True) -> None:
@@ -190,6 +190,9 @@ def run_pull(
                 "requested_mem_gb": want, "proposed_layers": list(st.layers), "job_type": job, "toy": toy,
             })
             p.status, p.granted = s["status"], s.get("granted_mem_gb")
+        waiting = [p.name for p in ps if p.status != "approved"]
+        if waiting:
+            ui.line(f"[yellow]Esperando que acepten:[/yellow] [bold]{', '.join(waiting)}[/bold] (en su terminal de `split-lora share` o en su Gadget; {approve_timeout:.0f} s de espera)")
         _poll(ps, lambda p: p.status == "approved", approve_timeout, ui, lambda: _peer_table(ui, ps, proposed, "Resource pull · pidiendo memoria"), poll_interval)
 
         # 4 · final plan with granted memory, commit last -> first

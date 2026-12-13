@@ -9,6 +9,15 @@ sys.path.insert(0, str(Path(__file__).parent))
 os.environ.setdefault("TRANSFORMERS_VERBOSITY", "error")
 os.environ.setdefault("OMP_NUM_THREADS", "1")  # several stages share this CPU
 
+# Parity tolerances assume MLX on CPU; Metal fp32 drifts ~2% relative (RFC-03). SPLIT_LORA_TEST_MLX=metal to opt out.
+if os.environ.get("SPLIT_LORA_TEST_MLX", "cpu") == "cpu":
+    try:
+        import mlx.core as _mx
+
+        _mx.set_default_device(_mx.cpu)
+    except ImportError:
+        pass
+
 RESULTS = Path(__file__).parent / "results"
 METRICS: dict = {}
 

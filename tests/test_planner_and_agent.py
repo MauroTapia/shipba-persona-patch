@@ -158,7 +158,7 @@ def test_cli_plan_json_and_oom_exit():
     assert d["fits"] and d["n_layers"] == 64 and len(d["stages"]) == 3
     assert d["stages"][0]["layers"][0] == 0 and d["stages"][-1]["layers"][1] == 64
     r2 = subprocess.run(exe + ["--nodes", "a:6,b:6", "--plain"], capture_output=True, text=True, timeout=60)
-    assert r2.returncode == 1 and "OOM" in r2.stderr and "missing" in r2.stderr and "Assigned Layers" in r2.stdout
+    assert r2.returncode == 1 and "OOM" in r2.stderr and "missing" in r2.stderr and "Layers" in r2.stdout and "Peak" in r2.stdout
 
 
 # ----------------------------------------------------------------------------- agent

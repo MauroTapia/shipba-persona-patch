@@ -4,6 +4,26 @@ Cadena: **Stage 0 = Mac de Smoke (MLX)** → **Stage 1 = Mac de Mauro (MLX)** �
 
 > Estado honesto: la cadena de 3 nodos está **probada en CPU** (toy y un Qwen3.5 chiquito, servidores HTTP reales, paridad contra el modelo sin partir: `tests/`). **Todavía no corrió en vivo en hardware.** Lo que sí corrió en vivo es el split de 2 nodos Mac M5 ↔ Kaggle con los scripts del spike (`spikes/option-c-split-lora/results/qwen27b_e2e_summary.md`).
 
+## Demo en vivo
+
+Lo mínimo para correrla, con la CLI de `main`:
+
+1. **Ensayo sin red** (en cualquier Mac, segundos): `split-lora rehearse`. Levanta los 3 stages en la misma máquina con el modelo toy (el "GPU" en torch, el del medio en MLX) y muestra exactamente la misma salida que en el venue. Si el Wi-Fi muere durante la demo, este es el fallback para mostrar la mecánica.
+2. **Los comandos de cada máquina:** `split-lora runbook --relay-host mauro-mac.local` para el flujo manual (o `--preset qwen27b-2node` para el fallback), y `split-lora runbook --flow pull --relay-host mauro-mac.local` para el flujo agent + pull. Cuando Kaggle imprime su URL, agregan `--gpu-url https://<algo>.trycloudflare.com` y copian cada bloque en su máquina.
+3. **Pantalla de costado:** `split-lora status --watch 2` desde cualquier Mac con el token: tabla con las 3 máquinas, pasos aplicados y memoria. Sirve igual en el flujo agent + pull, una vez que los tramos están montados.
+4. **Pantalla principal (Smoke):** el `train` que imprime `runbook`. Lo que ve el público:
+   - la cadena (máquina, backend, capas de cada una),
+   - una línea por paso: `loss`, cuánto tardó **cada máquina** en su tramo y cuánto la **red**, bytes que viajaron (activaciones para arriba, gradientes para abajo; nunca pesos),
+   - antes/después de una respuesta del held-out (`--demo-eval 1`) y la loss held-out antes/después,
+   - un resumen con dónde quedó guardado cada adapter.
+5. **Cortar a tiempo:** Ctrl-C una vez. Termina el paso en curso en todos los stages, evalúa, genera el "después" y guarda. Ctrl-C de nuevo aborta.
+
+Las Macs y Kaggle muestran en vivo cada request que les llega (`← H[1×T×5120] … compute 1.31s … AdamW #3`): conviene tener las tres pantallas a la vista.
+
+Costo de `--demo-eval`: cada token generado es una vuelta entera de la cadena. Las respuestas de la tarea son ~60 tokens, y se generan antes **y** después de entrenar. Midan el ms/token con `split-lora generate` en el setup; si es lento, `--demo-max-new-tokens 48` o sacar el antes/después y mostrar solo la loss.
+
+Requisito: Kaggle instala `main` (el launcher acepta `--name`). Con una versión vieja en algún nodo la cadena funciona igual; solo se pierde el desglose de tiempo por máquina (se ve "chain" en vez de "net").
+
 ## El corte
 
 Qwen3.8-27B tiene **64 capas** (`num_hidden_layers` en `config.json`; la corrida de generalización usó K=32). Para 3 nodos:
@@ -17,6 +37,23 @@ Qwen3.8-27B tiene **64 capas** (`num_hidden_layers` en `config.json`; la corrida
 Las `--layers` tienen que encadenar: donde termina uno empieza el siguiente. Si no, el stage de abajo responde **409** y dice qué capa esperaba. Si cambian el corte (por memoria), cámbienlo en los tres comandos.
 
 Los dos lados usan checkpoints distintos (MLX 4-bit en las Macs, NF4 en Kaggle). Eso ya funcionó en la corrida en vivo de 2 nodos: posiciones `arange(T)` en los dos lados, el patrón de capas lineales/full attention sigue el índice global, `H` es el residual crudo y el último stage aplica la norm final.
+
+## Lo más corto: pedir, habilitar, dar
+
+```bash
+# Una vez por máquina. La primera genera el token y lo imprime:
+split-lora setup
+# Las demás lo copian (por un canal privado):
+split-lora setup --token <TOKEN>
+
+# DAR (Mauro): queda esperando y dice cómo pedirle
+split-lora share
+
+# PEDIR (Smoke): máquinas en orden de cadena
+split-lora pull mauro-mac.local --toy --steps 10 --prompt hola
+```
+
+**Habilitar:** en la terminal de `share` aparece `Smoke pide 8 GiB … ¿Aceptar?` (y la notificación de macOS). Enter acepta, un número limita los GiB, `n` rechaza. `pull` avisa a quién está esperando. Por default cada máquina ofrece la mitad de su memoria (`--mem` o `setup --mem` lo cambian). Probado con el toy en una sola Mac; entre dos Macs y con el 27B todavía no.
 
 ## Flujo nuevo: agent + pull (recomendado)
 
@@ -66,7 +103,7 @@ Smoke test del flujo con el toy (segundos): mismo agent en Mauro y `split-lora p
 
 ```bash
 # Macs
-pip install "split-lora[mlx] @ git+https://github.com/MauroTapia/shipba-persona-patch@feat/split-lora-3node-package"
+pip install "split-lora[mlx] @ git+https://github.com/MauroTapia/shipba-persona-patch@main"
 brew install cloudflared          # solo si Mauro va a necesitar túnel (ver troubleshooting)
 split-lora doctor                 # tiene que decir mlx con metal: true
 ```
@@ -94,8 +131,8 @@ split-lora fetch --repo mlx-community/Qwen3.8-27B-4bit --layers 21:42 --out ~/mo
 Notebook nuevo: Accelerator **GPU T4 x2**, **Internet ON**. Una celda:
 
 ```bash
-!wget -q https://raw.githubusercontent.com/MauroTapia/shipba-persona-patch/feat/split-lora-3node-package/kaggle/serve_last_stage.py
-!SPLIT_LORA_TOKEN=<TOKEN> python serve_last_stage.py --stage 2 --layers 42:64
+!wget -q https://raw.githubusercontent.com/MauroTapia/shipba-persona-patch/main/kaggle/serve_last_stage.py
+!SPLIT_LORA_TOKEN=<TOKEN> python serve_last_stage.py --stage 2 --layers 42:64 --name Kaggle
 ```
 
 El launcher instala `split-lora[cuda]` desde la rama, baja `cloudflared`, baja solo las capas 42..63 + norm + `lm_head` a `/tmp` (no a `/kaggle/working`, que tiene 20 GB), las carga en NF4 repartidas en las dos T4, abre el túnel e imprime:
@@ -113,23 +150,23 @@ La celda queda corriendo: es el server. Referencia medida: en la corrida de 2 no
 ```bash
 caffeinate -dims &                                  # que la Mac no se duerma
 split-lora serve --stage 1 --layers 21:42 --model ~/models/q38-21-42 --backend mlx \
-  --next-url https://<kaggle>.trycloudflare.com --port 8788 --wire fp16
+  --next-url https://<kaggle>.trycloudflare.com --port 8788 --wire fp16 --name Mauro
 ```
 
-Al arrancar hace un `/health` contra Kaggle y avisa si las capas no encajan. macOS va a preguntar si `python` acepta conexiones entrantes: **Permitir**. El nombre `.local` de la Mac: `scutil --get LocalHostName` (p. ej. `mauro-mac` → `mauro-mac.local`).
+Al arrancar hace un `/health` contra Kaggle, avisa si las capas no encajan e imprime las URLs de LAN que tiene que usar Smoke (`upstream --next-url ...`). macOS va a preguntar si `python` acepta conexiones entrantes: **Permitir**. El nombre `.local` de la Mac: `scutil --get LocalHostName` (p. ej. `mauro-mac` → `mauro-mac.local`).
 
 ## 3 · Mac de Smoke (Stage 0, entrena)
 
 ```bash
 caffeinate -dims &
-split-lora doctor --next-url http://mauro-mac.local:8788       # muestra la cadena entera: stage 1 y stage 2
-split-lora train --stage 0 --layers 0:21 --model ~/models/q38-0-21 --backend mlx \
-  --next-url http://mauro-mac.local:8788 --wire fp16 \
-  --data examples/json_task_train.jsonl --eval-data examples/json_task_heldout.jsonl \
+export SPLIT_LORA_NEXT_URL=http://mauro-mac.local:8788
+split-lora status                                              # la cadena entera en verde: stage 1 y stage 2
+split-lora train --stage 0 --layers 0:21 --model ~/models/q38-0-21 --backend mlx --wire fp16 --name Smoke \
+  --data examples/json_task_train.jsonl --eval-data examples/json_task_heldout.jsonl --demo-eval 1 \
   --steps 20 --grad-accum 4 --lr 2e-4 --schedule cosine --warmup 3 --save-adapters ~/adapters
 ```
 
-Cada micro-paso imprime una línea JSON con `loss`, `fwd_ms`, `rtt_ms`, `bwd_ms`, bytes y el tiempo de cada hop. Con `--eval-data` imprime la loss held-out antes y después. Al final, cada stage guarda **su** tramo en **su** disco: Smoke en `~/adapters`, Mauro y Kaggle en su `--save-dir` (default `./adapters`; Kaggle en `/kaggle/working/adapters`).
+En la terminal imprime una línea por paso (loss, tiempo de cada máquina, red, bytes). Con `--log json` (o en un pipe) imprime, como antes, una línea JSON por micro-paso con `loss`, `fwd_ms`, `rtt_ms`, `bwd_ms`, bytes y el tiempo de cada hop. Con `--eval-data` imprime la loss held-out antes y después. Al final, cada stage guarda **su** tramo en **su** disco: Smoke en `~/adapters`, Mauro y Kaggle en su `--save-dir` (default `./adapters`; Kaggle en `/kaggle/working/adapters`).
 
 Los datos de ejemplo son la tarea de la corrida de generalización (80 train / 20 held-out). `examples/make_json_task.py` los regenera.
 
@@ -178,7 +215,7 @@ Es la topología que ya corrió en vivo (32 capas en la Mac: pico 9.10 GiB, paso
 | Repo gated / 401 en `fetch` | `export HF_TOKEN=...` (o secret de Kaggle). |
 | Pasos salteados (`stepped: false`) | Overflow fp16 en algún stage: ese micro-paso no aplica AdamW en **ningún** stage (igual que el guard de la corrida en vivo). Si pasa seguido, bajar `--lr`. |
 
-Antes de mover nada grande, el smoke test de la cadena con el modelo toy (segundos, sin bajar nada):
+Antes de mover nada grande, el smoke test de la cadena con el modelo toy (segundos, sin bajar nada). `split-lora runbook --preset toy-3node` imprime estos mismos comandos; `split-lora rehearse` corre los tres en una sola máquina.
 
 ```bash
 # Kaggle (después de correr el launcher una vez, o pip install):  !split-lora serve --stage 2 --layers 4:6 --last --toy --tunnel --token $T
