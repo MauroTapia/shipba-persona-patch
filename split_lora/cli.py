@@ -1,4 +1,4 @@
-"""split-lora command line: serve | train | fetch | generate | doctor."""
+"""split-lora command line: serve | train | fetch | generate | doctor | agent | plan | pull."""
 
 from __future__ import annotations
 
@@ -8,10 +8,11 @@ import json
 import os
 import platform
 import shutil
+import socket
 import sys
 import time
 
-from . import __version__, protocol, toy
+from . import __version__, protocol, runner, toy
 
 DEFAULT_PORT = 8788
 
@@ -110,7 +111,6 @@ def cmd_serve(a: argparse.Namespace) -> None:
 # --------------------------------------------------------------------------- train
 def cmd_train(a: argparse.Namespace) -> None:
     from .node import ChainHead
-    from .stages import cosine_lr
 
     tok = _token(a)
     if a.stage != 0:
@@ -121,40 +121,8 @@ def cmd_train(a: argparse.Namespace) -> None:
         _log({"loaded": head.load(a.load_adapters, remote=False)})
     chain = head.health()
     _log({"chain": _chain_summary(chain)})
-    if a.toy:
-        cfg = seg.cfg
-
-        def batch(i: int):
-            return toy.make_batch(cfg, a.batch, a.seq, i)
-
-        held = [toy.make_batch(cfg, a.batch, a.seq, 10_000 + i) for i in range(2)]
-    else:
-        if not a.data:
-            raise SystemExit("--data file.jsonl is required with --model (lines: {'prompt','completion'} or {'text'})")
-        from .data import JsonlBatches, load_tokenizer
-        from .stages import resolve_model
-
-        tk = load_tokenizer(str(resolve_model(a.model, seg.spec.a, seg.spec.b, quiet=True)))
-        batch = JsonlBatches(tk, a.data, a.batch, a.max_len, seed=a.seed)
-        held = []
-        if a.eval_data:
-            ev = JsonlBatches(tk, a.eval_data, 1, a.max_len, seed=0)
-            held = [ev(i) for i in range(len(ev))]
-    base_lr = seg.opt.param_groups[0]["lr"] if getattr(seg, "opt", None) is not None else seg.lr
-    if held:
-        _log({"eval": "before", "loss": sum(head.eval_loss(x, y) for x, y in held) / len(held)})
-    t_start = time.time()
-    for s in range(a.steps):
-        lr = cosine_lr(base_lr, s, a.steps, a.warmup) if a.schedule == "cosine" else base_lr
-        for m in range(a.grad_accum):
-            ids, labels = batch(s * a.grad_accum + m)
-            st = head.train_micro(ids, labels, step=(m == a.grad_accum - 1), loss_scale=1.0 / a.grad_accum, lr=lr)
-            _log({"step": s, "micro": m, "lr": lr, **{k: v for k, v in st.items() if k != "hops"}, "hops_ms": [h.get("server_ms") for h in st["hops"]]})
-        if held and a.eval_every and (s + 1) % a.eval_every == 0:
-            _log({"eval": s + 1, "loss": sum(head.eval_loss(x, y) for x, y in held) / len(held)})
-    _log({"done_steps": a.steps, "opt_steps_stage0": head.opt_steps, "skipped_stage0": head.skipped, "seconds": round(time.time() - t_start, 1)})
-    if held:
-        _log({"eval": "after", "loss": sum(head.eval_loss(x, y) for x, y in held) / len(held)})
+    batch, held = runner.make_batches(seg, a.toy, a.model, a.data, a.eval_data, a.batch, a.seq, a.max_len, a.seed)
+    runner.train_loop(head, batch, held, a.steps, a.grad_accum, runner.base_lr_of(seg), a.schedule, a.warmup, a.eval_every, emit=_log)
     if a.save_adapters:
         _log({"saved": head.save(a.save_adapters)})
 
@@ -176,21 +144,12 @@ def cmd_generate(a: argparse.Namespace) -> None:
     head = ChainHead(seg, a.next_url, tok, wire=a.wire, timeout=a.timeout, retries=a.retries)
     if a.load_adapters:
         _log({"loaded": head.load(a.load_adapters, remote=a.load_remote)})
+    r = runner.generate(head, seg, a.toy, a.model, a.prompt, a.max_new_tokens, use_cache=not a.no_cache)
     if a.toy:
-        ids = [int(x) for x in a.prompt.split()]
-        out = head.generate(ids, a.max_new_tokens, use_cache=not a.no_cache)
-        _log({"prompt_ids": ids, "new_ids": out})
+        _log({"prompt_ids": r["prompt_ids"], "new_ids": r["new_ids"]})
         return
-    from .data import load_tokenizer
-    from .stages import resolve_model
-
-    tk = load_tokenizer(str(resolve_model(a.model, seg.spec.a, seg.spec.b, quiet=True)))
-    eos = tuple(x for x in [tk.eos_token_id] if x is not None)
-    t0 = time.time()
-    out = head.generate(tk(a.prompt)["input_ids"], a.max_new_tokens, eos, use_cache=not a.no_cache)
-    dt = time.time() - t0
-    print(tk.decode(out, skip_special_tokens=True), flush=True)
-    _log({"new_tokens": len(out), "seconds": round(dt, 2), "ms_per_token": round(1e3 * dt / max(1, len(out)), 1)})
+    print(r["text"], flush=True)
+    _log({k: r[k] for k in ("new_tokens", "seconds", "ms_per_token")})
 
 
 # --------------------------------------------------------------------------- fetch
@@ -262,6 +221,119 @@ def cmd_doctor(a: argparse.Namespace) -> None:
         raise SystemExit(1)
 
 
+
+# --------------------------------------------------------------------------- agent
+def _default_mem_backend() -> str:
+    return "mlx" if platform.system() == "Darwin" else "cuda"
+
+
+def cmd_agent(a: argparse.Namespace) -> None:
+    from .agent import ResourceAgent, open_gadget
+    from .ui import UI
+
+    tok = _token(a)
+    ui = UI(plain=a.plain)
+    ag = ResourceAgent(a.name, a.max_mem, a.backend, tok, a.host, a.port, model_cache=a.model_cache, auto_approve=a.auto_approve, save_dir=a.save_dir).start()
+    gadget = f"http://127.0.0.1:{ag.port}/ui"
+    ui.table(f"split-lora agent · {a.name}", ["", ""], [
+        ["Estado", "idle (standby, sin modelo cargado)"],
+        ["Backend", a.backend],
+        ["Memoria del equipo", f"{ag.hw_mem_gb} GiB" if ag.hw_mem_gb else "?"],
+        ["Tope a donar", f"{a.max_mem:g} GiB"],
+        ["Escucha en", f"http://{a.host}:{ag.port}  (peers: http://{socket.gethostname()}:{ag.port})"],
+        ["Gadget", gadget],
+        ["Aprobación", "automática (--auto-approve)" if a.auto_approve else "manual, desde el Gadget"],
+    ], show_header=False)
+    _log({"agent": a.name, "listening": f"http://{a.host}:{ag.port}", "gadget": gadget, "backend": a.backend, "max_mem_gb": a.max_mem, "hw_mem_gb": ag.hw_mem_gb, "auto_approve": a.auto_approve})
+    if a.open_gadget:
+        open_gadget(ag.port)
+    tunnel = None
+    if a.tunnel:
+        from .tunnel import Tunnel
+
+        tunnel = Tunnel(ag.port)
+        url = tunnel.start()
+        bar = "=" * 72
+        print(f"\n{bar}\n  Agent {a.name} public URL:  {url}\n  coordinator uses:  split-lora pull --peers ...,{url} --token <same token>\n{bar}\n", flush=True)
+        _log({"tunnel_url": url})
+    try:
+        while True:
+            time.sleep(3600)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        if tunnel:
+            tunnel.stop()
+        ag.stop()
+
+
+# --------------------------------------------------------------------------- plan
+def cmd_plan(a: argparse.Namespace) -> None:
+    from . import planner
+    from .pull import plan_table
+    from .ui import UI
+
+    ui = UI(plain=a.plain)
+    try:
+        spec = planner.resolve_model_spec(a.model, toy=a.toy)
+        if a.nodes:
+            nodes = planner.parse_nodes(a.nodes, default_backend=planner.normalize_backend(a.my_backend or "mlx"))
+        elif a.peers:
+            from .transport import Client
+
+            if a.my_mem is None:
+                raise SystemExit("--peers needs --my-mem (memory this machine donates as stage 0)")
+            tok = _token(a)
+            nodes = [planner.NodeSpec(a.my_name or socket.gethostname().split(".")[0], planner.parse_mem(a.my_mem), planner.normalize_backend(a.my_backend or _default_mem_backend()))]
+            for url in [u.strip() for u in a.peers.split(",") if u.strip()]:
+                info = Client(url, tok, timeout=10, retries=1).get_json("/agent/info")
+                nodes.append(planner.NodeSpec(info.get("name") or url, float(info["max_mem_gb"]), planner.normalize_backend(info.get("backend", "mlx")), url))
+        else:
+            raise SystemExit("pass --nodes name:mem:backend,... or --peers URL,... (with --my-mem)")
+        plan = planner.plan_slices(spec, nodes, planner.parse_cuts(a.cuts))
+    except planner.PlanError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        raise SystemExit(2) from None
+    if a.json:
+        print(json.dumps(plan.to_dict(), indent=1))
+    else:
+        t = plan_table(ui, plan, f"split-lora plan · {plan.model}")
+        if ui.rich:
+            ui.console.print(t)
+        else:
+            print(t)
+    if not plan.fits:
+        print(plan.diagnostic(), file=sys.stderr)
+        raise SystemExit(1)
+
+
+# --------------------------------------------------------------------------- pull
+def cmd_pull(a: argparse.Namespace) -> None:
+    from . import planner
+    from .pull import PullError, run_pull
+    from .ui import UI
+
+    tok = _token(a)
+    ui = UI(plain=a.plain)
+    if not a.toy and not a.train_data and not a.prompt:
+        ui.line("[dim]Sin --train-data / --prompt / --toy: solo reparto y montaje de tramos.[/dim]")
+    try:
+        res = run_pull(
+            [u.strip() for u in a.peers.split(",") if u.strip()], tok, planner.parse_mem(a.my_mem), a.my_backend or _default_mem_backend(),
+            model=a.model, toy=a.toy, my_name=a.my_name, my_model_dir=a.my_model_dir, train_data=a.train_data, eval_data=a.eval_data,
+            steps=a.steps, lr=a.lr, batch=a.batch, seq=a.seq, max_len=a.max_len, grad_accum=a.grad_accum, schedule=a.schedule, warmup=a.warmup,
+            prompt=a.prompt, max_new_tokens=a.max_new_tokens, wire=a.wire, approve_timeout=a.approve_timeout, ready_timeout=a.ready_timeout,
+            save_adapters=a.save_adapters, release_after=a.release_after, cuts=planner.parse_cuts(a.cuts), toy_n_layers=a.toy_n_layers,
+            requested_mem=planner.parse_mem(a.request_mem) if a.request_mem else None, http_timeout=a.timeout, ui=ui,
+        )
+    except (PullError, planner.PlanError) as exc:
+        ui.line(f"[bold red]pull abortado:[/bold red] {exc}")
+        raise SystemExit(1) from None
+    if a.json_out:
+        with open(a.json_out, "w") as f:
+            json.dump(res, f, indent=1, default=str)
+
+
 # --------------------------------------------------------------------------- main
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="split-lora", description="Train one LoRA across machines that each hold a slice of layers.")
@@ -327,6 +399,69 @@ def build_parser() -> argparse.ArgumentParser:
     d.add_argument("--next-url", default=None)
     d.add_argument("--token", default=None)
     d.set_defaults(fn=cmd_doctor)
+
+    ag = sub.add_parser("agent", help="standby daemon that donates memory: accepts/caps/rejects resource pulls via a local Gadget UI")
+    ag.add_argument("--name", default=socket.gethostname().split(".")[0])
+    ag.add_argument("--port", type=int, default=DEFAULT_PORT)
+    ag.add_argument("--host", default="0.0.0.0")
+    ag.add_argument("--max-mem", type=float, default=8.0, help="max GiB this machine is willing to donate")
+    ag.add_argument("--backend", choices=("mlx", "cuda", "torch", "cpu"), default="mlx" if platform.system() == "Darwin" else "cuda")
+    ag.add_argument("--model-cache", default=None, help="dir with slices from `split-lora fetch` (reused if layers match; else fetched here)")
+    ag.add_argument("--save-dir", default="adapters", help="where this stage saves adapters when stage 0 asks")
+    ag.add_argument("--auto-approve", action="store_true", help="approve every pull with min(requested, --max-mem)")
+    ag.add_argument("--open-gadget", action="store_true", help="macOS: open the Gadget in the browser")
+    ag.add_argument("--tunnel", action="store_true", help="also open a cloudflared quick tunnel and print its URL")
+    ag.add_argument("--token", default=None)
+    ag.add_argument("--plain", action="store_true", help="no rich output")
+    ag.set_defaults(fn=cmd_agent)
+
+    pl = sub.add_parser("plan", help="memory-aware auto-slicer: which layers go to which node")
+    pl.add_argument("--model", default="qwen3.8-27b", help="preset (qwen3.8-27b, toy), HF repo id or local dir")
+    pl.add_argument("--toy", action="store_true", help="same as --model toy")
+    pl.add_argument("--nodes", default=None, help='chain order, e.g. "smoke:8G:mlx,mauro:8G:mlx,kaggle:24G:cuda" (8, 8G, 8GB = GiB)')
+    pl.add_argument("--peers", default=None, help="agent URLs; reads /agent/info of each (needs --my-mem)")
+    pl.add_argument("--my-mem", default=None, help="GiB this machine (stage 0) donates, with --peers")
+    pl.add_argument("--my-backend", default=None, help="mlx | cuda (default: mlx on macOS)")
+    pl.add_argument("--my-name", default=None)
+    pl.add_argument("--cuts", default=None, help="force boundaries, e.g. 21,42 (to reuse slices fetched beforehand)")
+    pl.add_argument("--token", default=None)
+    pl.add_argument("--json", action="store_true")
+    pl.add_argument("--plain", action="store_true")
+    pl.set_defaults(fn=cmd_plan)
+
+    pu = sub.add_parser("pull", help="coordinator: request memory from agents, auto-slice, train + infer on the same cut")
+    pu.add_argument("--peers", required=True, help="agent URLs in chain order, e.g. http://mauro-mac.local:8788,https://x.trycloudflare.com")
+    pu.add_argument("--my-mem", required=True, help="GiB this machine (stage 0) donates")
+    pu.add_argument("--my-backend", default=None, help="mlx | cuda (default: mlx on macOS)")
+    pu.add_argument("--my-name", default=None)
+    pu.add_argument("--model", default="qwen3.8-27b", help="preset (qwen3.8-27b) or HF repo / local dir")
+    pu.add_argument("--toy", action="store_true", help="deterministic toy model (no download)")
+    pu.add_argument("--toy-n-layers", type=int, default=6)
+    pu.add_argument("--my-model-dir", default=None, help="local dir with this machine's slice (else fetched)")
+    pu.add_argument("--train-data", default=None)
+    pu.add_argument("--eval-data", default=None)
+    pu.add_argument("--steps", type=int, default=10)
+    pu.add_argument("--lr", type=float, default=None)
+    pu.add_argument("--batch", type=int, default=1)
+    pu.add_argument("--seq", type=int, default=16, help="toy only: sequence length")
+    pu.add_argument("--max-len", type=int, default=256)
+    pu.add_argument("--grad-accum", type=int, default=1)
+    pu.add_argument("--schedule", choices=("constant", "cosine"), default="constant")
+    pu.add_argument("--warmup", type=int, default=0)
+    pu.add_argument("--prompt", default=None, help="after training, generate on the same cut")
+    pu.add_argument("--max-new-tokens", type=int, default=16)
+    pu.add_argument("--wire", choices=tuple(protocol.WIRE_DTYPES), default="fp32")
+    pu.add_argument("--cuts", default=None, help="force boundaries, e.g. 21,42")
+    pu.add_argument("--request-mem", default=None, help="GiB to request from each peer (default: what each one offers)")
+    pu.add_argument("--approve-timeout", type=float, default=300.0)
+    pu.add_argument("--ready-timeout", type=float, default=3600.0)
+    pu.add_argument("--timeout", type=float, default=900.0, help="HTTP timeout per hop, seconds")
+    pu.add_argument("--save-adapters", default=None)
+    pu.add_argument("--release-after", action="store_true", help="release every peer's lease at the end")
+    pu.add_argument("--json-out", default=None, help="write the result (plans, losses, generation) to this file")
+    pu.add_argument("--token", default=None)
+    pu.add_argument("--plain", action="store_true")
+    pu.set_defaults(fn=cmd_pull)
     return p
 
 

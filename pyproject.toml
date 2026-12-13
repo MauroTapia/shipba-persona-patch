@@ -9,7 +9,7 @@ description = "Split-layer LoRA: train one adapter across Macs (MLX) and GPUs (P
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
-dependencies = ["numpy>=1.26"]
+dependencies = ["numpy>=1.26", "rich>=13"]
 
 [project.optional-dependencies]
 mlx = ["mlx>=0.30", "mlx-lm>=0.30", "transformers>=4.48"]

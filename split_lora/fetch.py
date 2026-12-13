@@ -285,7 +285,8 @@ def _write_shard(src: Source, sp: ShardPlan, out_dir: Path) -> int:
     return got
 
 
-def fetch(src: Source, a: int, b: int | None, out_dir: str | Path, workers: int = 4, progress: bool = True) -> dict:
+def fetch(src: Source, a: int, b: int | None, out_dir: str | Path, workers: int = 4, progress: bool = True, on_progress=None) -> dict:
+    """Download layers ``[a, b)`` into ``out_dir``. ``on_progress(done_bytes, total_bytes)`` is called per shard."""
     # spans must be exact (max_gap=0) so the local file is the concatenation of the kept tensors
     p = plan(src, a, b, max_gap=0)
     out = Path(out_dir).expanduser()
@@ -297,10 +298,14 @@ def fetch(src: Source, a: int, b: int | None, out_dir: str | Path, workers: int 
         except (FileNotFoundError, FetchError):
             pass
     done = [0]
+    if on_progress is not None:
+        on_progress(0, p.needed_bytes)
 
     def one(sp: ShardPlan) -> int:
         n = _write_shard(src, sp, out)
         done[0] += sp.needed_bytes
+        if on_progress is not None:
+            on_progress(done[0], p.needed_bytes)
         if progress:
             print(f"  {sp.name}: {len(sp.keep)} tensors, {sp.needed_bytes / 1e9:.2f} GB ({done[0] / max(1, p.needed_bytes):.0%} of slice)", file=sys.stderr, flush=True)
         return n

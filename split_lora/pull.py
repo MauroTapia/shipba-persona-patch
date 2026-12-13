@@ -1,0 +1,310 @@
+"""Coordinator side of a resource pull (``split-lora pull``).
+
+1. ``GET /agent/info`` on every peer (memory they offer, backend).
+2. The planner proposes slices; stage 0 is this machine with ``--my-mem``.
+3. ``POST /lease/request`` to every peer; wait while each human accepts / caps / rejects in their Gadget.
+4. Re-plan with the memory actually granted, ``POST /lease/commit`` (last peer first, so each
+   ``next_url`` points at the next peer), wait until every peer reports ``ready``.
+5. Train from stage 0 with the regular loop (``runner.train_loop``), then generate on the same cut.
+6. ``--release-after``: ``POST /lease/release`` to every peer.
+
+Any reject / timeout / load error releases the other leases and raises :class:`PullError`.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import socket
+import time
+import uuid
+from dataclasses import dataclass, field
+from typing import Any
+
+from . import planner, runner
+from .transport import Client, RemoteError
+from .ui import UI
+
+
+class PullError(RuntimeError):
+    pass
+
+
+@dataclass
+class Peer:
+    url: str
+    client: Client
+    info: dict = field(default_factory=dict)
+    lease_id: str = ""
+    status: str = "?"
+    granted: float | None = None
+    error: str | None = None
+    progress: float = 0.0
+
+    @property
+    def name(self) -> str:
+        return self.info.get("name") or self.url
+
+
+def plan_table(ui: UI, plan: planner.Plan, title: str = "Plan de corte", extra: dict | None = None):
+    cols = ["Stage", "Node", "Backend", "Memory Budget", "Assigned Layers", "Est. Download GB", "Est. Peak RAM/VRAM", "Fits"]
+    rows = []
+    for s in plan.stages:
+        fit = ("[green]yes[/green]" if s.fits else f"[red]NO (-{s.missing_gb:.2f} GiB)[/red]") if ui.rich else ("yes" if s.fits else f"NO (-{s.missing_gb:.2f} GiB)")
+        rows.append([s.stage, s.node, s.backend, f"{s.mem_budget_gb:g} GiB", f"{s.layers_str}  ({s.n_layers})", f"{s.est_download_gb:.2f}", f"{s.est_peak_gb:.2f} GiB", fit])
+    cap = f"{plan.model} · {plan.n_layers} capas · cortes {plan.cuts}" + ("" if plan.fits else f" · faltan {plan.missing_gb:.2f} GiB")
+    return ui.make_table(title, cols, rows, styles={c: "right" for c in cols[3:7]}, caption=cap)
+
+
+def _peer_table(ui: UI, peers: list[Peer], proposed: planner.Plan, title: str):
+    rows = []
+    by_name = {s.url: s for s in proposed.stages}
+    style = {"pending": "yellow", "approved": "green", "fetching": "magenta", "ready": "green", "rejected": "red", "error": "red", "timeout": "red"}
+    for p in peers:
+        st = by_name.get(p.url)
+        status = p.status
+        if status == "pending":
+            status = f"Esperando que {p.name} acepte en el Gadget..."
+        elif status == "fetching":
+            status = f"bajando tramo {p.progress:.0%}"
+        if ui.rich and p.status in style:
+            status = f"[{style[p.status]}]{status}[/{style[p.status]}]"
+        rows.append([p.name, p.url, p.info.get("backend", "?"), f"{p.info.get('max_mem_gb', '?')} GiB", st.layers_str if st else "-",
+                     f"{p.granted:g} GiB" if p.granted is not None else "-", status])
+    return ui.make_table(title, ["Peer", "URL", "Backend", "Offers", "Layers", "Granted", "Status"], rows)
+
+
+def _release_all(peers: list[Peer], quiet: bool = True) -> None:
+    for p in peers:
+        if p.lease_id:
+            try:
+                p.client.post_json("/lease/release", {"lease_id": p.lease_id})
+            except Exception:
+                if not quiet:
+                    raise
+
+
+def _poll(peers: list[Peer], done, timeout: float, ui: UI, render, interval: float = 0.25) -> None:
+    """Poll /lease/status until ``done(peer)`` for all peers; raise PullError on reject/error/timeout."""
+    t0 = time.time()
+    with ui.live() as lv:
+        while True:
+            for p in peers:
+                try:
+                    s = p.client.get_json(f"/lease/status?lease_id={p.lease_id}")
+                except Exception as exc:
+                    p.status, p.error = "error", f"unreachable: {exc}"
+                    continue
+                p.status, p.granted, p.progress = s["status"], s.get("granted_mem_gb"), float(s.get("fetch_progress") or 0)
+                p.error = s.get("error") or s.get("reason")
+            lv.update(render())
+            bad = [p for p in peers if p.status in ("rejected", "error", "revoked", "released", "none")]
+            if bad:
+                p = bad[0]
+                raise PullError(f"{p.name} ({p.url}): lease {p.status}" + (f" — {p.error}" if p.error else ""))
+            if all(done(p) for p in peers):
+                return
+            if time.time() - t0 > timeout:
+                late = [p.name for p in peers if not done(p)]
+                for p in peers:
+                    if not done(p):
+                        p.status = "timeout"
+                lv.update(render())
+                raise PullError(f"timeout after {timeout:.0f}s waiting for {', '.join(late)}")
+            time.sleep(interval)
+
+
+def run_pull(
+    peers: list[str],
+    token: str,
+    my_mem: float,
+    my_backend: str = "mlx",
+    model: str = "qwen3.8-27b",
+    toy: bool = False,
+    my_name: str | None = None,
+    my_model_dir: str | None = None,
+    train_data: str | None = None,
+    eval_data: str | None = None,
+    steps: int = 10,
+    lr: float | None = None,
+    batch: int = 1,
+    seq: int = 16,
+    max_len: int = 256,
+    grad_accum: int = 1,
+    schedule: str = "constant",
+    warmup: int = 0,
+    prompt: str | None = None,
+    max_new_tokens: int = 16,
+    wire: str = "fp32",
+    approve_timeout: float = 300.0,
+    ready_timeout: float = 3600.0,
+    save_adapters: str | None = None,
+    release_after: bool = False,
+    cuts: list[int] | None = None,
+    toy_n_layers: int = 6,
+    toy_seed: int = 1234,
+    requested_mem: float | None = None,
+    poll_interval: float = 0.25,
+    http_timeout: float = 900.0,
+    ui: UI | None = None,
+) -> dict:
+    """Run the whole resource-pull flow from stage 0. Returns plans, losses, generation and lease ids."""
+    ui = ui or UI()
+    if not peers:
+        raise PullError("no --peers given")
+    spec = planner.resolve_model_spec(model, toy=toy, warn=lambda m: ui.line(f"[yellow]{m}[/yellow]"))
+    if toy:
+        spec = dataclasses.replace(spec, n_layers=toy_n_layers)
+    my_backend = planner.normalize_backend(my_backend)
+    me = my_name or socket.gethostname().split(".")[0] or "coordinator"
+    ps = [Peer(u.rstrip("/"), Client(u, token, timeout=http_timeout, retries=2, backoff=0.2)) for u in peers]
+    result: dict[str, Any] = {"model": spec.name, "peers": [p.url for p in ps]}
+
+    # 1 · discover
+    for p in ps:
+        try:
+            p.info = p.client.get_json("/agent/info")
+        except Exception as exc:
+            raise PullError(f"cannot reach agent {p.url}: {exc}") from exc
+    busy = [p for p in ps if p.info.get("state") not in ("idle",)]
+    if busy:
+        raise PullError("busy peers: " + ", ".join(f"{p.name} is {p.info.get('state')}" for p in busy))
+
+    def nodes(mems: list[float]) -> list[planner.NodeSpec]:
+        return [planner.NodeSpec(me, my_mem, my_backend)] + [planner.NodeSpec(p.name, m, p.info.get("backend", "mlx"), p.url) for p, m in zip(ps, mems)]
+
+    # 2 · propose
+    proposed = planner.plan_slices(spec, nodes([float(p.info.get("max_mem_gb") or 0) for p in ps]), cuts)
+    _show(ui, plan_table(ui, proposed, "Propuesta (con la memoria que ofrece cada peer)"))
+    if not proposed.fits:
+        raise PullError(proposed.diagnostic())
+    result["proposed"] = proposed.to_dict()
+
+    # 3 · request leases
+    job = "train+infer" if (toy or train_data) and prompt else ("train" if (toy or train_data) else "infer")
+    try:
+        for p, st in zip(ps, proposed.stages[1:]):
+            p.lease_id = uuid.uuid4().hex[:12]
+            want = requested_mem if requested_mem is not None else float(p.info.get("max_mem_gb") or st.est_peak_gb)
+            s = p.client.post_json("/lease/request", {
+                "lease_id": p.lease_id, "requester": me, "model": spec.name if (toy or planner.preset_for(model)) else model,
+                "requested_mem_gb": want, "proposed_layers": list(st.layers), "job_type": job, "toy": toy,
+            })
+            p.status, p.granted = s["status"], s.get("granted_mem_gb")
+        _poll(ps, lambda p: p.status == "approved", approve_timeout, ui, lambda: _peer_table(ui, ps, proposed, "Resource pull · pidiendo memoria"), poll_interval)
+
+        # 4 · final plan with granted memory, commit last -> first
+        final = planner.plan_slices(spec, nodes([float(p.granted) for p in ps]), cuts)
+        if not final.fits:
+            raise PullError("with the memory actually granted:\n" + final.diagnostic())
+        nxt: str | None = None
+        for i in range(len(ps) - 1, -1, -1):
+            p, st = ps[i], final.stages[i + 1]
+            body = {"lease_id": p.lease_id, "stage": st.stage, "layers": st.layers_str, "next_url": nxt, "last": nxt is None, "wire": wire,
+                    "model": spec.name if (toy or planner.preset_for(model)) else model, "toy": toy, "toy_n_layers": toy_n_layers, "toy_seed": toy_seed,
+                    "est_peak_gb": st.est_peak_gb}
+            p.client.post_json("/lease/commit", body)
+            nxt = p.url
+        _poll(ps, lambda p: p.status == "ready", ready_timeout, ui, lambda: _peer_table(ui, ps, final, "Resource pull · montando tramos"), poll_interval)
+    except PullError:
+        _release_all(ps)
+        raise
+    except (RemoteError, ConnectionError, OSError) as exc:
+        _release_all(ps)
+        raise PullError(f"pull failed: {exc}") from exc
+    result["plan"] = final.to_dict()
+    result["leases"] = {p.url: p.lease_id for p in ps}
+    _show(ui, plan_table(ui, final, "Cluster listo · corte final (memoria concedida)"))
+
+    # 5 · stage 0: train, then generate on the same cut
+    try:
+        if toy or train_data or prompt:
+            result.update(_run_stage0(ui, final, ps, token, toy, model, my_backend, my_model_dir, train_data, eval_data, steps, lr, batch, seq, max_len, grad_accum,
+                                      schedule, warmup, prompt, max_new_tokens, wire, save_adapters, toy_n_layers, toy_seed, http_timeout))
+    finally:
+        if release_after:
+            _release_all(ps)
+            result["released"] = True
+            ui.line(f"[dim]Leases liberados en {len(ps)} peers.[/dim]")
+    return result
+
+
+def _show(ui: UI, renderable) -> None:
+    if ui.rich:
+        ui.console.print(renderable)
+    else:
+        ui.line(renderable)
+
+
+def _stage0_backend(be: str, toy: bool) -> str:
+    import importlib.util
+
+    if be == "mlx" and importlib.util.find_spec("mlx") is not None:
+        return "mlx"
+    if be == "mlx" and not toy:
+        raise PullError("--my-backend mlx needs mlx installed (pip install 'split-lora[mlx]')")
+    return "torch"
+
+
+def _run_stage0(ui, final, ps, token, toy_mode, model, my_backend, my_model_dir, train_data, eval_data, steps, lr, batch, seq, max_len, grad_accum,
+                schedule, warmup, prompt, max_new_tokens, wire, save_adapters, toy_n_layers, toy_seed, http_timeout) -> dict:
+    from . import toy as toymod
+    from .node import ChainHead
+    from .stages import build_segment
+
+    s0 = final.stages[0]
+    be = _stage0_backend(my_backend, toy_mode)
+    if toy_mode:
+        seg = build_segment(be, s0.layers, toy_cfg=toymod.ToyConfig(n_layers=toy_n_layers, seed=toy_seed), lr=lr)
+        src = None
+    else:
+        spec = planner.preset_for(model)
+        src = my_model_dir or (spec.repo_for(my_backend) if spec else model)
+        seg = build_segment(be, s0.layers, model=src, lr=lr)
+    head = ChainHead(seg, ps[0].url, token, wire=wire, timeout=http_timeout)
+    chain = head.health()
+    out: dict = {"chain_ok": bool(chain.get("ok"))}
+    slices = " | ".join(f"{s.node}:{s.layers_str}" for s in final.stages)
+    if toy_mode or train_data:
+        batch_fn, held = runner.make_batches(seg, toy_mode, src, train_data, eval_data, batch, seq, max_len)
+        rows: list[list] = []
+        ev: dict = {}
+
+        def render():
+            if not ui.rich:
+                return ""
+            from rich.console import Group
+
+            cap = "corte: " + slices + "".join(f"\nheld-out {k}: {v:.4f}" for k, v in ev.items())
+            t = ui.make_table("Entrenando en el cluster", ["Step", "Loss", "fwd ms", "net ms", "bwd ms", "hops ms", "lr"], rows[-12:],
+                              styles={c: "right" for c in ("Loss", "fwd ms", "net ms", "bwd ms")}, caption=cap)
+            return Group(t)
+
+        with ui.live() as lv:
+            def emit(d: dict) -> None:
+                if "eval" in d:
+                    ev[str(d["eval"])] = d["loss"]
+                    if not ui.rich:
+                        ui.line(f"eval {d['eval']}: loss {d['loss']:.4f}")
+                elif "step" in d:
+                    rows.append([d["step"] + 1, f"{d['loss']:.4f}", f"{d['fwd_ms']:.1f}", f"{d['rtt_ms']:.1f}", f"{d['bwd_ms']:.1f}",
+                                 "/".join(f"{x:.0f}" for x in d["hops_ms"] if x is not None), f"{d['lr']:.1e}"])
+                    if not ui.rich:
+                        ui.line(f"step {d['step'] + 1:>3}  loss {d['loss']:.4f}  fwd {d['fwd_ms']:.1f} ms  net {d['rtt_ms']:.1f} ms  bwd {d['bwd_ms']:.1f} ms  [{slices}]")
+                if ui.rich:
+                    lv.update(render())
+
+            tr = runner.train_loop(head, batch_fn, held, steps, grad_accum, runner.base_lr_of(seg), schedule, warmup, 0, emit=emit)
+        out["train"] = tr
+        if tr["eval_before"] is not None:
+            ui.line(f"Held-out loss: [bold]{tr['eval_before']:.4f} -> {tr['eval_after']:.4f}[/bold]  ({steps} pasos, {tr['seconds']} s)")
+        if save_adapters:
+            out["saved"] = head.save(save_adapters)
+            ui.line(f"Adapters guardados: cada stage guardó su tramo (stage 0 en {save_adapters}).")
+    if prompt:
+        g = runner.generate(head, seg, toy_mode, src, prompt, max_new_tokens, strict_toy_ids=False)
+        out["generate"] = g
+        if toy_mode:
+            ui.line(f"Inferencia en el mismo corte ({slices}): prompt {prompt!r} -> ids {g['prompt_ids']} -> nuevos {g['new_ids']}")
+        else:
+            ui.line(f"Inferencia en el mismo corte ({slices}):\n[bold]{g['text']}[/bold]\n[dim]{g['new_tokens']} tokens, {g['ms_per_token']} ms/token[/dim]")
+    return out

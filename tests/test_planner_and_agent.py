@@ -1,0 +1,301 @@
+"""Planner, resource agent (lease lifecycle + Gadget) and the resource-pull flow. CPU, localhost HTTP only."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+import threading
+import time
+import urllib.error
+import urllib.request
+
+import pytest
+
+from split_lora import planner
+from split_lora.agent import ResourceAgent
+from split_lora.planner import QWEN38_27B, TOY, NodeSpec, PlanError, parse_mem, parse_nodes, plan_slices
+from split_lora.pull import PullError, run_pull
+from split_lora.ui import UI
+
+TOKEN = "agent-test-token"
+
+
+# ----------------------------------------------------------------------------- helpers
+def http(method: str, url: str, body: dict | None = None, token: str | None = TOKEN, headers: dict | None = None, timeout: float = 10):
+    h = {"Content-Type": "application/json", **(headers or {})}
+    if token is not None:
+        h["Authorization"] = f"Bearer {token}"
+    data = json.dumps(body).encode() if body is not None else (b"" if method == "POST" else None)
+    req = urllib.request.Request(url, data=data, headers=h, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            raw = r.read()
+            ctype = r.headers.get("Content-Type", "")
+            return r.status, (json.loads(raw) if "json" in ctype else raw.decode())
+    except urllib.error.HTTPError as e:
+        raw = e.read()
+        try:
+            return e.code, json.loads(raw)
+        except Exception:
+            return e.code, raw.decode(errors="replace")
+
+
+def wait_for(pred, timeout: float = 30.0, interval: float = 0.02):
+    t0 = time.time()
+    while time.time() - t0 < timeout:
+        v = pred()
+        if v:
+            return v
+        time.sleep(interval)
+    raise TimeoutError("condition not met")
+
+
+@pytest.fixture
+def agents():
+    made: list[ResourceAgent] = []
+
+    def make(name="peer", max_mem=8.0, backend="mlx", **kw):
+        ag = ResourceAgent(name, max_mem, backend, TOKEN, "127.0.0.1", 0, hw_mem_gb=16.0, notify_fn=lambda *a: None, **kw).start()
+        made.append(ag)
+        return ag
+
+    yield make
+    for ag in made:
+        ag.stop()
+
+
+# ----------------------------------------------------------------------------- planner
+def _check_cover(p, L):
+    assert p.stages[0].layers[0] == 0 and p.stages[-1].layers[1] == L
+    for x, y in zip(p.stages, p.stages[1:]):
+        assert x.layers[1] == y.layers[0]
+    assert all(s.n_layers >= 1 for s in p.stages)
+    assert sum(s.n_layers for s in p.stages) == L
+
+
+def test_plan_three_nodes_heterogeneous():
+    nodes = parse_nodes("smoke:8G:mlx,mauro:8G:mlx,kaggle:24G:cuda")
+    p = plan_slices(QWEN38_27B, nodes)
+    _check_cover(p, 64)
+    assert p.fits, p.diagnostic()
+    s0, s1, s2 = p.stages
+    assert s2.n_layers > s1.n_layers and s2.n_layers > s0.n_layers  # the 24G node takes the most
+    # same budget and backend, but stage 0 also holds the embedding -> fewer layers than the middle node
+    assert s0.n_layers < s1.n_layers
+    # last stage: fewer layers than a split proportional to memory that ignored norm + lm_head
+    naive = [(n.mem_gb - QWEN38_27B.runtime_gib[n.backend]) / QWEN38_27B.per_layer_gib(n.backend) for n in nodes]
+    naive_last = 64 * naive[2] / sum(naive)
+    naive_first = 64 * naive[0] / sum(naive)
+    assert s2.n_layers < naive_last
+    assert s0.n_layers < naive_first + 0.5  # rounding aside, embedding never earns stage 0 extra layers
+    assert all(s.est_peak_gb <= s.mem_budget_gb for s in p.stages)
+    assert s0.est_download_gb > s0.n_layers * QWEN38_27B.layer_dl_gb["mlx"]  # embedding is downloaded too
+    assert [s.backend for s in p.stages] == ["mlx", "mlx", "cuda"]
+
+
+def test_plan_two_nodes_and_endpoint_overheads():
+    p = plan_slices(QWEN38_27B, parse_nodes("mac:16G:mlx,kaggle:24GB:cuda"))
+    _check_cover(p, 64)
+    assert p.fits and p.stages[1].n_layers > p.stages[0].n_layers
+    # three identical nodes: the middle one carries neither embedding nor lm_head -> the most layers
+    q = plan_slices(QWEN38_27B, parse_nodes("a:12,b:12,c:12"))
+    _check_cover(q, 64)
+    a, b, c = (s.n_layers for s in q.stages)
+    assert b > a and b > c
+    # a reproducible cut in the venue: matches the hand-picked 0:21 | 21:42 | 42:64 downloads
+    f = plan_slices(QWEN38_27B, parse_nodes("a:12:mlx,b:12:mlx,c:24:cuda"), cuts=[21, 42])
+    assert [s.layers for s in f.stages] == [(0, 21), (21, 42), (42, 64)]
+    assert abs(f.stages[0].est_download_gb - 5.213) < 0.01 and abs(f.stages[1].est_download_gb - 4.498) < 0.01
+    with pytest.raises(PlanError):
+        plan_slices(QWEN38_27B, parse_nodes("a:12,b:12"), cuts=[70])
+
+
+def test_plan_oom_diagnostic():
+    p = plan_slices(QWEN38_27B, parse_nodes("a:6:mlx,b:6:mlx"))
+    _check_cover(p, 64)
+    assert not p.fits and p.missing_gb > 0
+    assert abs(p.missing_gb - sum(s.est_peak_gb - s.mem_budget_gb for s in p.stages if not s.fits)) < 0.02
+    d = p.diagnostic()
+    assert "OOM" in d and "'a'" in d and "'b'" in d and "missing" in d and f"{p.missing_gb:.2f}" in d
+    with pytest.raises(PlanError) as ei:
+        planner.plan_or_raise(QWEN38_27B, parse_nodes("a:6:mlx,b:6:mlx"))
+    assert ei.value.plan is not None and not ei.value.plan.fits
+    # one node too small, the other fine: only the small one is flagged
+    p2 = plan_slices(QWEN38_27B, [NodeSpec("tiny", 2.0, "mlx"), NodeSpec("big", 40.0, "cuda")])
+    assert not p2.stages[0].fits and p2.stages[1].fits and p2.stages[0].n_layers == 1
+
+
+def test_plan_toy_preset_and_parsing():
+    p = plan_slices(TOY, parse_nodes("a:8,b:8,c:8"))
+    _check_cover(p, 6)
+    assert [s.n_layers for s in p.stages] == [2, 2, 2] and p.fits
+    q = plan_slices(TOY, parse_nodes("a:8,b:2.5,c:8"))
+    _check_cover(q, 6)
+    assert q.stages[1].n_layers == 1
+    with pytest.raises(PlanError):
+        plan_slices(TOY, parse_nodes(",".join(f"n{i}:8" for i in range(7))))  # more nodes than layers
+    assert planner.resolve_model_spec("toy") is TOY and planner.resolve_model_spec(None, toy=True) is TOY
+    assert planner.resolve_model_spec("mlx-community/Qwen3.8-27B-4bit") is QWEN38_27B
+    assert planner.resolve_model_spec("Qwen/Qwen3.8-27B") is QWEN38_27B
+    warned = []
+    assert planner.resolve_model_spec("someone/unknown-model", warn=warned.append) is QWEN38_27B and warned
+    assert [parse_mem(x) for x in ("8", "8G", "8GB", "8gib", " 7.5g ", 6)] == [8, 8, 8, 8, 7.5, 6]
+    with pytest.raises(PlanError):
+        parse_mem("lots")
+    n = parse_nodes("smoke:8G:mlx, kaggle:24GB:torch, 4, mauro:6")
+    assert [(x.name, x.mem_gb, x.backend) for x in n] == [("smoke", 8, "mlx"), ("kaggle", 24, "cuda"), ("node2", 4, "mlx"), ("mauro", 6, "mlx")]
+    with pytest.raises(PlanError):
+        parse_nodes("a:8:tpu")
+    assert planner.parse_cuts("21,42") == [21, 42]
+
+
+def test_cli_plan_json_and_oom_exit():
+    exe = [sys.executable, "-m", "split_lora.cli", "plan"]
+    r = subprocess.run(exe + ["--model", "qwen3.8-27b", "--nodes", "smoke:8G:mlx,mauro:8G:mlx,kaggle:24G:cuda", "--json"], capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr
+    d = json.loads(r.stdout)
+    assert d["fits"] and d["n_layers"] == 64 and len(d["stages"]) == 3
+    assert d["stages"][0]["layers"][0] == 0 and d["stages"][-1]["layers"][1] == 64
+    r2 = subprocess.run(exe + ["--nodes", "a:6,b:6", "--plain"], capture_output=True, text=True, timeout=60)
+    assert r2.returncode == 1 and "OOM" in r2.stderr and "missing" in r2.stderr and "Assigned Layers" in r2.stdout
+
+
+# ----------------------------------------------------------------------------- agent
+def test_agent_lifecycle_approve_commit_revoke(agents):
+    ag = agents("mauro-mac", max_mem=8.0)
+    u = ag.url()
+    code, info = http("GET", u + "/agent/info")
+    assert code == 200 and info["state"] == "idle" and info["lease"] is None and info["max_mem_gb"] == 8.0
+    assert set(info) >= {"name", "backend", "hw_mem_gb", "max_mem_gb", "state", "lease", "steps_served", "version"}
+    assert http("GET", u + "/health")[0] == 503  # nothing mounted yet
+    code, st = http("POST", u + "/lease/request", {"lease_id": "L1", "requester": "smoke", "model": "toy", "requested_mem_gb": 6, "proposed_layers": [2, 4], "job_type": "train", "toy": True})
+    assert code == 200 and st["status"] == "pending"
+    assert http("GET", u + "/agent/info")[1]["state"] == "pending_approval"
+    # the Gadget (loopback, no token) sees the request and the user lowers the slider to 3.5 GB
+    code, local = http("GET", u + "/local/state", token=None)
+    assert code == 200 and local["lease"]["status"] == "pending" and local["info"]["lease"]["requester"] == "smoke"
+    code, st = http("POST", u + "/local/approve", {"lease_id": "L1", "granted_mem_gb": 3.5}, token=None)
+    assert code == 200 and st["status"] == "approved" and st["granted_mem_gb"] == 3.5
+    # commit: stage 1 of a toy chain, last stage
+    code, st = http("POST", u + "/lease/commit", {"lease_id": "L1", "stage": 1, "layers": "3:6", "last": True, "toy": True, "wire": "fp32"})
+    assert code == 200 and st["status"] in ("fetching", "ready")
+    st = wait_for(lambda: (s := http("GET", u + "/lease/status?lease_id=L1")[1])["ready"] and s)
+    assert st["assigned_layers"] == [3, 6] and st["stage"] == 1 and st["fetch_progress"] == 1.0
+    code, h = http("GET", u + "/health")  # the real stage endpoint, same port
+    assert code == 200 and h["ok"] and h["layers"] == [3, 6] and h["role"] == "last"
+    assert http("GET", u + "/agent/info")[1]["state"] == "ready"
+    # revoke from the Gadget -> slice unmounted, back to idle
+    code, st = http("POST", u + "/local/revoke", {"lease_id": "L1"}, token=None)
+    assert code == 200 and st["status"] == "revoked"
+    assert http("GET", u + "/agent/info")[1]["state"] == "idle" and ag.node is None
+    assert http("GET", u + "/health")[0] == 503
+    # a new lease is accepted after revoke
+    assert http("POST", u + "/lease/request", {"lease_id": "L2", "requested_mem_gb": 99})[1]["status"] == "pending"
+    code, st = http("POST", u + "/local/approve", {"lease_id": "L2", "granted_mem_gb": 99}, token=None)
+    assert st["granted_mem_gb"] == 8.0  # clamped to --max-mem
+
+
+def test_agent_reject_conflict_auth_and_ui(agents):
+    ag = agents("peer", max_mem=4.0)
+    u = ag.url()
+    # 401 on remote endpoints without / with a wrong token
+    for tok in (None, "wrong"):
+        assert http("GET", u + "/agent/info", token=tok)[0] == 401
+        assert http("GET", u + "/lease/status", token=tok)[0] == 401
+        assert http("POST", u + "/lease/request", {"lease_id": "X"}, token=tok)[0] == 401
+        assert http("POST", u + "/step", {"x": 1}, token=tok)[0] == 401
+    assert ag.lease is None
+    # reject path
+    assert http("POST", u + "/lease/request", {"lease_id": "R1", "requested_mem_gb": 4})[0] == 200
+    code, st = http("POST", u + "/lease/request", {"lease_id": "R2", "requested_mem_gb": 4})
+    assert code == 409 and "busy" in st["detail"]  # second concurrent lease
+    code, st = http("POST", u + "/local/reject", {"lease_id": "R1", "reason": "estoy usando la Mac"}, token=None)
+    assert code == 200 and st["status"] == "rejected"
+    code, st = http("GET", u + "/lease/status?lease_id=R1")
+    assert st["status"] == "rejected" and "Mac" in st["reason"]
+    assert http("GET", u + "/agent/info")[1]["state"] == "idle"
+    assert http("POST", u + "/lease/commit", {"lease_id": "R1", "stage": 1, "layers": "3:6", "last": True, "toy": True})[0] == 409
+    # /ui: HTML for loopback, 403 when proxied (e.g. via a tunnel) or with a foreign Host header (DNS rebinding)
+    code, html = http("GET", u + "/ui", token=None)
+    assert code == 200 and "<html" in html and "Aceptar" in html and "Rechazar" in html and "Soltar memoria (Revocar)" in html
+    assert "https://" not in html and "<link" not in html and "@import" not in html  # self-contained: no CDN, no web fonts
+    assert http("GET", u + "/ui", token=None, headers={"Cf-Connecting-Ip": "1.2.3.4"})[0] == 403
+    assert http("GET", u + "/local/state", token=None, headers={"Host": "evil.example:80"})[0] == 403
+    assert http("POST", u + "/local/approve", {"lease_id": "R1"}, token=None, headers={"X-Forwarded-For": "1.2.3.4"})[0] == 403
+    assert http("POST", u + "/local/approve", {"lease_id": "R1"}, token=None, headers={"Origin": "https://evil.example"})[0] == 403
+    assert http("POST", u + "/local/approve", None, token=None, headers={"Content-Type": "text/plain"})[0] == 415
+
+
+def test_agent_auto_approve_caps_and_error_state(agents):
+    ag = agents("kaggle", max_mem=24.0, backend="cuda", auto_approve=True)
+    u = ag.url()
+    code, st = http("POST", u + "/lease/request", {"lease_id": "A1", "requested_mem_gb": 30, "toy": True})
+    assert code == 200 and st["status"] == "approved" and st["granted_mem_gb"] == 24.0
+    # bad commit (not last, no next_url) is a 400 and leaves the lease approved
+    assert http("POST", u + "/lease/commit", {"lease_id": "A1", "stage": 1, "layers": "2:4", "toy": True})[0] == 400
+    # layers that do not end at the last layer while claiming last=true -> load error, surfaced in status
+    http("POST", u + "/lease/commit", {"lease_id": "A1", "stage": 1, "layers": "2:4", "last": True, "toy": True})
+    st = wait_for(lambda: (s := http("GET", u + "/lease/status")[1])["status"] == "error" and s)
+    assert "must end at layer" in st["error"] and http("GET", u + "/agent/info")[1]["state"] == "error"
+    assert http("POST", u + "/lease/release", {"lease_id": "A1"})[1]["status"] == "released"
+    assert http("GET", u + "/agent/info")[1]["state"] == "idle"
+
+
+# ----------------------------------------------------------------------------- end to end
+def _approve_when_pending(ag: ResourceAgent, granted: float, seen: dict) -> threading.Thread:
+    """Plays the human at the Gadget: waits for the pull request, moves the slider, clicks Aceptar."""
+
+    def run():
+        st = wait_for(lambda: (s := http("GET", ag.url() + "/local/state", token=None)[1])["lease"]["status"] == "pending" and s, timeout=60)
+        seen["requested"] = st["info"]["lease"]["requested_mem_gb"]
+        seen["proposed"] = st["info"]["lease"]["proposed_layers"]
+        seen["approve"] = http("POST", ag.url() + "/local/approve", {"lease_id": st["lease"]["lease_id"], "granted_mem_gb": granted}, token=None)
+
+    t = threading.Thread(target=run, daemon=True)
+    t.start()
+    return t
+
+
+def test_e2e_three_node_toy_pull_train_generate_release(agents, tmp_path, metrics):
+    mauro = agents("mauro-mac", max_mem=8.0, backend="mlx", save_dir=str(tmp_path / "s1"))
+    kaggle = agents("kaggle", max_mem=8.0, backend="cuda", auto_approve=True, save_dir=str(tmp_path / "s2"))
+    seen: dict = {}
+    t = _approve_when_pending(mauro, 2.5, seen)
+    res = run_pull([mauro.url(), kaggle.url()], TOKEN, my_mem=8.0, my_backend="mlx", toy=True, my_name="smoke-mac", steps=12, batch=4, lr=1e-2,
+                   prompt="hola", max_new_tokens=8, save_adapters=str(tmp_path / "s0"), release_after=True, approve_timeout=60, ready_timeout=60,
+                   poll_interval=0.05, ui=UI(plain=True))
+    t.join(10)
+    assert seen["approve"][0] == 200 and seen["requested"] == 8.0
+    # proposed with what peers offer (8/8/8 -> 2/2/2), final with what was granted (mauro capped at 2.5 GB -> 1 layer)
+    assert [s["layers"] for s in res["proposed"]["stages"]] == [[0, 2], [2, 4], [4, 6]]
+    final = [s["layers"] for s in res["plan"]["stages"]]
+    assert final[0][0] == 0 and final[-1][1] == 6 and final[1][1] - final[1][0] == 1
+    assert res["plan"]["stages"][1]["mem_budget_gb"] == 2.5
+    tr = res["train"]
+    assert len(tr["losses"]) == 12 and tr["eval_after"] < tr["eval_before"]
+    assert len(res["generate"]["new_ids"]) == 8
+    assert (tmp_path / "s1" / "stage1_lora.safetensors").exists() and (tmp_path / "s2" / "stage2_lora.safetensors").exists()
+    assert res["released"]
+    for ag in (mauro, kaggle):
+        info = http("GET", ag.url() + "/agent/info")[1]
+        assert info["state"] == "idle" and info["lease"]["status"] == "released" and ag.node is None
+    assert mauro.steps_served >= 12
+    metrics["resource_pull_toy_3node"] = {"proposed": res["proposed"]["cuts"], "final": res["plan"]["cuts"], "eval_before": tr["eval_before"], "eval_after": tr["eval_after"], "new_ids": res["generate"]["new_ids"]}
+
+
+def test_e2e_pull_reject_releases_others(agents):
+    ok = agents("ok-peer", max_mem=8.0, auto_approve=True)
+    no = agents("no-peer", max_mem=8.0)
+
+    def reject():
+        st = wait_for(lambda: (s := http("GET", no.url() + "/local/state", token=None)[1])["lease"]["status"] == "pending" and s, timeout=60)
+        http("POST", no.url() + "/local/reject", {"lease_id": st["lease"]["lease_id"], "reason": "no"}, token=None)
+
+    th = threading.Thread(target=reject, daemon=True)
+    th.start()
+    with pytest.raises(PullError, match="rejected"):
+        run_pull([ok.url(), no.url()], TOKEN, my_mem=8.0, toy=True, steps=1, approve_timeout=30, poll_interval=0.05, ui=UI(plain=True))
+    th.join(10)
+    assert http("GET", ok.url() + "/agent/info")[1]["state"] == "idle"  # its approved lease was released
+    assert ok.lease["status"] == "released"
