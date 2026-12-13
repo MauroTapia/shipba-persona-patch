@@ -89,6 +89,8 @@ Nadie escribe `--layers`. Cada peer deja corriendo un **agent** en standby (sin 
 
 Mismo token en todas las máquinas: `export SPLIT_LORA_TOKEN=<TOKEN>`.
 
+Qué acceso das al prestar, qué no y qué riesgos quedan: [`docs/seguridad-prestar-computo.md`](docs/seguridad-prestar-computo.md).
+
 **Toy primero (segundos, no baja nada):**
 ```bash
 # Mac de Mauro (peer): agent + Gadget

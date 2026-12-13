@@ -220,12 +220,13 @@ class StageNode:
     def handle_admin(self, obj: dict) -> dict:
         op = obj.get("op")
         with self.lock:
+            # A downstream stage only ever reads or writes its own --save-dir. The
+            # "dir"/"dirs" the caller sends are paths on the caller's disk, not ours:
+            # honoring them would let whoever holds the token pick a folder here.
             if op == "save":
-                d = self.save_dir or obj.get("dir") or "adapters"
-                mine = adapters.save_stage(self.seg, d, self.stage)
+                mine = adapters.save_stage(self.seg, self.save_dir or "adapters", self.stage)
             elif op == "load":
-                d = obj.get("dirs", {}).get(str(self.stage)) or self.save_dir or obj.get("dir") or "adapters"
-                mine = adapters.load_stage(self.seg, d, self.stage)
+                mine = adapters.load_stage(self.seg, self.save_dir or "adapters", self.stage)
             elif op == "zero_grad":
                 self.seg.zero_grad()
                 mine = {"ok": True}
