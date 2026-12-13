@@ -1181,7 +1181,7 @@ ayni · entrená un modelo entre varias máquinas que se prestan memoria
     ayni setup                 guarda el token compartido y te da el comando para las otras máquinas
 
   Dar memoria
-    ayni share                 esta máquina queda esperando pedidos; los aceptás con Enter
+    ayni share                 esta máquina queda esperando pedidos; los aceptás con la tecla a
 
   Pedir y entrenar
     ayni nodes <máquina> ...   carga el pool una vez (nombre.local, IP o URL); después alcanza con: ayni nodes
