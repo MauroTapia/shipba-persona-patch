@@ -47,9 +47,9 @@
   /* probalo */
   .step{display:flex;flex-direction:column;gap:14px}
   .step .n{font:500 13px var(--mono);color:var(--ink3)}
-  .step h3{margin:0;font-size:26px;line-height:1.15;font-weight:600;letter-spacing:-0.015em}
+  .step h3{margin:0;font-size:24px;line-height:1.15;font-weight:600;letter-spacing:-0.015em}
   .step p{margin:0;font-size:16px;line-height:1.45;color:var(--ink2)}
-  .cmd{position:relative;display:block;background:#0B0B0C;border-radius:10px;padding:12px 84px 12px 16px;font:400 14px/1.6 var(--mono);color:var(--ink);white-space:pre-wrap;word-break:break-all;box-shadow:inset 0 0 0 1px #232325}
+  .cmd{position:relative;display:block;background:#0B0B0C;border-radius:10px;padding:12px 84px 12px 16px;font:400 14px/1.6 var(--mono);color:var(--ink);white-space:pre-wrap;overflow-wrap:anywhere;box-shadow:inset 0 0 0 1px #232325}
   .cmd .c{color:var(--ink4)}
   .copy{position:absolute;right:8px;top:8px;font:500 11px var(--mono);color:var(--ink3);background:#18181a;border:0;border-radius:6px;padding:5px 8px;cursor:pointer}
   .copy:hover{color:var(--ink)}
@@ -92,10 +92,8 @@
   <button data-go="3">Esta sala</button>
   <button data-go="4">Extra</button>
   <button data-go="5">Probalo</button>
-  <span class="sep"></span>
-  <button data-go="6">Respaldo</button>
 </nav>
-<div id="hint">← → para pasar · N cambia el nombre · T reinicia el reloj · F pantalla completa</div>
+<div id="hint">scroll o ← → para pasar · N cambia el nombre · T reinicia el reloj · F pantalla completa</div>
 
 <div id="viewport"><div id="stage">
 
@@ -173,71 +171,39 @@
   <!-- 5 · PROBALO -->
   <section class="slide" data-name="probalo">
     <div class="glow" style="left:400px;top:200px;width:800px;height:800px"></div>
-    <div style="position:absolute;left:64px;right:64px;top:120px;display:flex;flex-direction:column;gap:36px">
+    <div style="position:absolute;left:64px;right:64px;top:112px;display:flex;flex-direction:column;gap:28px">
       <div style="display:flex;align-items:baseline;justify-content:space-between;gap:24px">
-        <h1 style="font-size:64px">Probalo en tu máquina.</h1>
-        <span class="mono" style="font-size:13px;color:var(--ink3)">Mac con Apple Silicon · Linux con GPU: pip install "split-lora[cuda] @ git+…"</span>
+        <h1 style="font-size:60px">Probalo con dos Macs.</h1>
+        <span class="mono" style="font-size:13px;color:var(--ink3)">una presta memoria · la otra pide y entrena</span>
       </div>
-      <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:24px">
-        <div class="card step"><span class="n">1 · instalar</span><h3>Una vez, en cada Mac</h3>
+      <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:20px">
+        <div class="card step"><span class="n">1 · en las dos</span><h3>Instalar y compartir el token</h3>
           <code class="cmd">brew install uv<button class="copy" type="button" data-copy="brew install uv">copiar</button></code>
-          <code class="cmd">uv tool install --python 3.12 "split-lora[mlx] @ git+https://github.com/MauroTapia/shipba-persona-patch@main"<button class="copy" type="button" data-copy="uv tool install --python 3.12 &quot;split-lora[mlx] @ git+https://github.com/MauroTapia/shipba-persona-patch@main&quot;">copiar</button></code>
+          <code class="cmd">uv tool install --python 3.12 &quot;split-lora[mlx] @ git+https://github.com/MauroTapia/shipba-persona-patch@main&quot;<button class="copy" type="button" data-copy="uv tool install --python 3.12 &quot;split-lora[mlx] @ git+https://github.com/MauroTapia/shipba-persona-patch@main&quot;">copiar</button></code>
+          <p>Una corre <span class="mono" style="font-size:13px">ayni setup</span> y la otra pega el comando que imprime.</p>
         </div>
-        <div class="card step"><span class="n">2 · unirse al pool</span><h3>Todos con el mismo token</h3>
-          <p>La primera máquina lo genera. Las demás lo usan:</p>
-          <code class="cmd">ayni setup<button class="copy" type="button" data-copy="ayni setup">copiar</button></code>
-          <code class="cmd">ayni setup --token &lt;el-token&gt;<button class="copy" type="button" data-copy="ayni setup --token &amp;lt;el-token&amp;gt;">copiar</button></code>
+        <div class="card step"><span class="n">2 · la que presta</span><h3>Ofrecé tu memoria</h3>
+          <code class="cmd">caffeinate -dims ~/.local/bin/ayni share<button class="copy" type="button" data-copy="caffeinate -dims ~/.local/bin/ayni share">copiar</button></code>
+          <p>Se anuncia sola en el grupo. Cuando llega un pedido, <b style="color:var(--ink);font-weight:600">a</b> acepta, <b style="color:var(--ink);font-weight:600">n</b> rechaza, <b style="color:var(--ink);font-weight:600">r</b> devuelve la memoria.</p>
         </div>
-        <div class="card step"><span class="n">3 · dar</span><h3>Ofrecé tu memoria</h3>
-          <p>Queda esperando pedidos. Cada uno lo aceptás vos con Enter, y lo devolvés cuando quieras.</p>
-          <code class="cmd">ayni share<button class="copy" type="button" data-copy="ayni share">copiar</button></code>
+        <div class="card step"><span class="n">3 · la que pide</span><h3>Mirá el grupo y entrená</h3>
+          <code class="cmd">ayni nodes<button class="copy" type="button" data-copy="ayni nodes">copiar</button></code>
+          <code class="cmd">ayni run<button class="copy" type="button" data-copy="ayni run">copiar</button></code>
+          <p>La otra Mac aparece sola. <span class="mono" style="font-size:13px">ayni run</span> es la prueba de juguete: segundos, sin descargas.</p>
         </div>
-        <div class="card step"><span class="n">4 · pedir</span><h3>Entrená entre todos</h3>
-          <p>Cargá el pool una vez y entrená. Sin modelo, <span class="mono" style="font-size:13px">ayni run</span> es una prueba de segundos.</p>
-          <code class="cmd">ayni nodes mauro-mac.local smoke-mac.local<button class="copy" type="button" data-copy="ayni nodes mauro-mac.local smoke-mac.local">copiar</button></code>
+        <div class="card step"><span class="n">4 · con un modelo real</span><h3>Qwen partido entre las dos</h3>
+          <code class="cmd">git clone https://github.com/MauroTapia/shipba-persona-patch &amp;&amp; cd shipba-persona-patch<button class="copy" type="button" data-copy="git clone https://github.com/MauroTapia/shipba-persona-patch &amp;&amp; cd shipba-persona-patch">copiar</button></code>
           <code class="cmd">ayni run 4b<button class="copy" type="button" data-copy="ayni run 4b">copiar</button></code>
+          <p>Entrena la tarea bancaria y muestra un caso nuevo antes y después. También: 2b, 27b.</p>
         </div>
       </div>
-      <span style="font-size:14px;color:var(--ink3)">Misma red Wi-Fi, o <span class="mono" style="font-size:13px">ayni share --tunnel</span> desde cualquier lado. Ayuda: <span class="mono" style="font-size:13px">ayni --help</span></span>
+      <span style="font-size:14px;color:var(--ink3)">¿Redes distintas o un Wi-Fi que no deja verse? <span class="mono" style="font-size:13px">ayni share --tunnel</span> (con <span class="mono" style="font-size:13px">brew install cloudflared</span>). Ayuda: <span class="mono" style="font-size:13px">ayni --help</span></span>
     </div>
-  </section>
-
-  <!-- 6 · RESPALDO -->
-  <section class="slide" data-name="respaldo">
-    <div style="position:absolute;left:64px;right:64px;top:150px;display:flex;flex-direction:column;gap:56px">
-      <h1 style="font-size:64px">Un 27B, entre una MacBook Air y Kaggle.</h1>
-      <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:24px">
-        <div class="card" style="display:flex;flex-direction:column;gap:10px"><span class="fig-num">9,10 <span class="fig-unit">GiB</span></span><span style="color:var(--ink2);font-size:17px">pico en la Mac</span></div>
-        <div class="card" style="display:flex;flex-direction:column;gap:10px"><span class="fig-num">62,8 <span class="fig-unit">s</span></span><span style="color:var(--ink2);font-size:17px">por paso</span></div>
-        <div class="card" style="display:flex;flex-direction:column;gap:10px"><span class="fig-num">3,9 <span class="fig-unit">MB</span></span><span style="color:var(--ink2);font-size:17px">por el cable, por paso</span></div>
-        <div class="card" style="display:flex;flex-direction:column;gap:10px"><span class="fig-num">0 → 90 <span class="fig-unit">%</span></span><span style="color:var(--ink2);font-size:17px">aciertos en datos nuevos</span></div>
-      </div>
-    </div>
-    <span style="position:absolute;left:64px;bottom:64px;font-size:14px;color:var(--ink3)">El aprendizaje se midió con dos procesos en Kaggle.</span>
-  </section>
-
-
-  <!-- 6 · RESPALDO: ENTRENAMIENTO, NO INFERENCIA -->
-  <section class="slide" data-name="bits">
-    <div style="position:absolute;left:64px;right:64px;top:150px;display:flex;flex-direction:column;gap:48px">
-      <h1 style="font-size:64px">Entrenamiento, no inferencia.</h1>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:24px">
-        <div class="card" style="display:flex;flex-direction:column;gap:12px"><span class="label">inferencia</span><span class="fig-num">1,91 <span class="fig-unit">s</span></span><span style="color:var(--ink2);font-size:19px">de red por cada palabra. Cada token cruza todas las máquinas.</span></div>
-        <div class="card" style="display:flex;flex-direction:column;gap:12px;box-shadow:inset 0 0 0 1px rgba(255,107,51,.35), 0 20px 50px rgba(0,0,0,.55)"><span class="label" style="color:var(--sig)">entrenamiento</span><span class="fig-num">3 <span class="fig-unit">%</span></span><span style="color:var(--ink2);font-size:19px">del paso es red: 1,91 s de 62,8 s. Un cruce por paso.</span></div>
-      </div>
-      <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:24px">
-        <div class="card" style="display:flex;flex-direction:column;gap:8px"><span class="fig-num" style="font-size:40px">4 <span class="fig-unit">bits</span></span><span style="color:var(--ink2);font-size:16px">los pesos. No viajan.</span></div>
-        <div class="card" style="display:flex;flex-direction:column;gap:8px"><span class="fig-num" style="font-size:40px">16 <span class="fig-unit">bits</span></span><span style="color:var(--ink2);font-size:16px">activaciones, hacia adelante</span></div>
-        <div class="card" style="display:flex;flex-direction:column;gap:8px"><span class="fig-num" style="font-size:40px">32 <span class="fig-unit">bits</span></span><span style="color:var(--ink2);font-size:16px">gradientes, hacia atrás</span></div>
-        <div class="card" style="display:flex;flex-direction:column;gap:8px"><span class="fig-num" style="font-size:40px">3,9 <span class="fig-unit">MB</span></span><span style="color:var(--ink2);font-size:16px">por paso, ida y vuelta</span></div>
-      </div>
-    </div>
-    <span style="position:absolute;left:64px;bottom:64px;font-size:14px;color:var(--ink3)">Medido por el túnel de la demo, Mac ↔ Kaggle. En la misma red baja.</span>
   </section>
 
 </div></div>
 
-<div id="foot"><span id="count">01 / 08</span><span id="timer">0:00 / 1:00</span></div>
+<div id="foot"><span id="count">01 / 06</span><span id="timer">0:00 / 1:00</span></div>
 
 <script>
 (() => {
@@ -549,7 +515,7 @@
   /* ---------- copy buttons on the setup slide ---------- */
   document.querySelectorAll('.copy').forEach(b => b.addEventListener('click', async e => {
     e.stopPropagation();
-    const txt = b.dataset.copy.replace(/&lt;/g, '<').replace(/&gt;/g, '>');
+    const txt = b.dataset.copy;
     try { await navigator.clipboard.writeText(txt); b.textContent = 'copiado'; }
     catch (err) { const r = document.createRange(); r.selectNodeContents(b.parentNode.firstChild.parentNode); getSelection().removeAllRanges(); getSelection().addRange(r); b.textContent = 'seleccionado'; }
     setTimeout(() => b.textContent = 'copiar', 1400);
@@ -585,6 +551,30 @@
     else if (e.key === 'f' || e.key === 'F') { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.(); }
   });
   document.getElementById('viewport').addEventListener('click', e => { if (!timerStart) startTimer(); if (!e.target.closest('button,a,.cmd')) go(cur + (e.clientX > innerWidth / 2 ? 1 : -1)); });
+
+
+  /* ---------- scroll, trackpad and swipe move between slides ---------- */
+  let wheelAcc = 0, wheelLock = 0;
+  addEventListener('wheel', e => {
+    e.preventDefault();
+    const now = performance.now();
+    if (now < wheelLock) return;                 // let trackpad inertia die out
+    wheelAcc += Math.abs(e.deltaY) > Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
+    if (Math.abs(wheelAcc) < 40) return;
+    go(cur + (wheelAcc > 0 ? 1 : -1));
+    wheelAcc = 0; wheelLock = now + 900;
+    if (!timerStart) startTimer();
+  }, { passive: false });
+  let touchY = null, touchX = null;
+  addEventListener('touchstart', e => { touchY = e.touches[0].clientY; touchX = e.touches[0].clientX; }, { passive: true });
+  addEventListener('touchend', e => {
+    if (touchY === null) return;
+    const dy = touchY - e.changedTouches[0].clientY, dx = touchX - e.changedTouches[0].clientX;
+    const d = Math.abs(dy) > Math.abs(dx) ? dy : dx;
+    if (Math.abs(d) > 50) go(cur + (d > 0 ? 1 : -1));
+    touchY = touchX = null;
+  }, { passive: true });
+  addEventListener('hashchange', () => { const n = parseInt(location.hash.slice(1), 10); if (!isNaN(n) && n - 1 !== cur) go(n - 1); });
 
   /* ---------- pitch timer: 60 s ---------- */
   const timer = document.getElementById('timer');
