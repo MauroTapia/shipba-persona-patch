@@ -416,7 +416,7 @@ def _flush_stdin() -> None:
         pass
 
 
-def _ask_approval(ls: dict, top: float, ui: UI) -> float | bool:
+def _show_request(ls: dict, ui: UI) -> None:
     extra = []
     if ls.get("proposed_layers"):
         a, b = ls["proposed_layers"]
@@ -427,16 +427,51 @@ def _ask_approval(ls: dict, top: float, ui: UI) -> float | bool:
         extra.append(f"pico estimado {ls['est_peak_gb']:g} GiB")
     ui.line(f"\n[bold yellow]Pedido de memoria[/bold yellow] · [bold]{ui.esc(ls['requester'])}[/bold] pide {ls['requested_mem_gb']:g} GiB para "
             f"[bold]{ui.esc(ls['model'])}[/bold] ({ui.esc(ls['job_type'])})" + (f"\n  {ui.esc(' · '.join(extra))}" if extra else ""))
-    _flush_stdin()
-    while True:
-        ans = parse_approval(input(f"  ¿Aceptar? [s = dar {top:g} GiB / un número = dar esos GiB / n = rechazar] "), top)
-        if ans is not None:
-            return ans
-        ui.line("  [dim]Respondé s, n o un número de GiB.[/dim]")
 
 
-def _watch_agent(ag, ui: UI, prompt: bool) -> None:
-    """Foreground loop of an agent: narrate every state change and, on a terminal, approve or reject right here."""
+def _await_answer(ag, lease_id: str, top: float, ui: UI, prompt: bool, use_popup: bool) -> tuple[float | bool | None, str]:
+    """Wait for this machine's answer from the terminal line or the macOS dialog, whichever comes first.
+    (None, "") if the lease got settled elsewhere (Gadget, requester gave up, TTL)."""
+    import select
+
+    pop = None
+    if use_popup:
+        from .popup import ApprovalPopup
+
+        pop = ApprovalPopup(ag.lease, top)
+    ask = f"  ¿Aceptar? [s = dar {top:g} GiB / un número = dar esos GiB / n = rechazar] "
+    if prompt:
+        _flush_stdin()  # keystrokes typed before the question never answer it
+        print(ask, end="", flush=True)
+    try:
+        while ag.lease is not None and ag.lease["lease_id"] == lease_id and ag.lease["status"] == "pending":
+            if pop is not None and (r := pop.poll()) is not None:
+                if prompt:
+                    print()
+                return r, "pop-up"
+            if prompt and select.select([sys.stdin], [], [], 0.2)[0]:
+                line = sys.stdin.readline()
+                if not line:  # EOF: stop reading the terminal, the dialog / Gadget can still answer
+                    prompt = False
+                    continue
+                r = parse_approval(line, top)
+                if r is not None:
+                    return r, "terminal"
+                ui.line("  [dim]Respondé s, n o un número de GiB.[/dim]")
+                print(ask, end="", flush=True)
+            elif not prompt:
+                time.sleep(0.2)
+        if prompt:
+            print()
+        return None, ""
+    finally:
+        if pop is not None:
+            pop.close()
+
+
+def _watch_agent(ag, ui: UI, prompt: bool, use_popup: bool = False) -> None:
+    """Foreground loop of an agent (plain mode): narrate every state change and approve or reject from
+    the terminal line and/or the macOS dialog."""
     from .agent import LeaseError
 
     labels = {"approved": "aprobado, esperando el corte", "fetching": "cargando su tramo …", "ready": "tramo montado, listo", "training": "sirviendo pasos",
@@ -450,15 +485,18 @@ def _watch_agent(ag, ui: UI, prompt: bool) -> None:
             ended = (ls["lease_id"], ls["status"])
             why = {"expired": "venció (sin actividad del que pidió)", "released": "liberado por el que pidió", "revoked": "revocado"}[ls["status"]]
             ui.line(f"  [dim]{time.strftime('%H:%M:%S')}[/dim]  lease de {ui.esc(ls.get('requester'))} {why}; memoria libre")
-        if prompt and ls and ls["status"] == "pending" and ls["lease_id"] != asked:
+        if (prompt or use_popup) and ls and ls["status"] == "pending" and ls["lease_id"] != asked:
             asked = ls["lease_id"]
-            ans = _ask_approval(ls, min(ls["requested_mem_gb"], ag.max_mem_gb), ui)
+            _show_request(ls, ui)
+            ans, via = _await_answer(ag, asked, min(ls["requested_mem_gb"], ag.max_mem_gb), ui, prompt, use_popup)
             try:
-                if ans is False:
-                    ag.reject(asked, "rejected from the terminal")
-                    ui.line("  [red]Rechazado.[/red]")
+                if ans is None:
+                    ui.line("  [dim]Respondido en otro lado (Gadget), o el pedido se canceló.[/dim]")
+                elif ans is False:
+                    ag.reject(asked, f"rejected from the {via}")
+                    ui.line(f"  [red]Rechazado[/red] ({via}).")
                 else:
-                    ui.line(f"  [green]Aceptado:[/green] {ag.approve(asked, ans)['granted_mem_gb']:g} GiB.")
+                    ui.line(f"  [green]Aceptado[/green] ({via}): {ag.approve(asked, ans)['granted_mem_gb']:g} GiB.")
             except LeaseError as exc:  # answered from the Gadget meanwhile, the requester gave up, or it expired
                 ui.line(f"  [dim]{ui.esc(exc)}[/dim]")
             continue
@@ -502,12 +540,27 @@ def cmd_agent(a: argparse.Namespace) -> None:
         bar = "=" * 72
         print(f"\n{bar}\n  Agent {name} public URL:  {url}\n  coordinator uses:  split-lora pull {url}\n{bar}\n", flush=True)
         ui.json({"tunnel_url": url})
-    ui.line("  [green]●[/green] libre, esperando pedidos …  (Ctrl-C para dejar de compartir)")
+    from . import menubar, popup
+
+    use_popup = a.popup and not a.auto_approve and popup.available()
+    bar_proc = menubar.spawn(ag.port) if (not a.no_menubar and menubar.available()) else None
+    if bar_proc is not None:
+        ui.line("  [dim]Ícono en la barra de menú: desde ahí también se acepta, rechaza o revoca.[/dim]")
+    tui = ui.rich and sys.stdin.isatty() and sys.stdout.isatty() and not a.no_tui
+    if not tui:
+        ui.line("  [green]●[/green] libre, esperando pedidos …  (Ctrl-C para dejar de compartir)")
     try:
-        _watch_agent(ag, ui, prompt)
+        if tui:
+            from .share_tui import run as run_tui
+
+            run_tui(ag, ui, (lan or [gadget[:-3]])[0], use_popup)
+        else:
+            _watch_agent(ag, ui, prompt, use_popup)
     except (KeyboardInterrupt, EOFError):
         pass
     finally:
+        if bar_proc is not None:
+            bar_proc.terminate()
         if tunnel:
             tunnel.stop()
         ag.stop()
@@ -837,6 +890,9 @@ def _add_agent_args(ag: argparse.ArgumentParser) -> None:
     ag.add_argument("--model-cache", default=None, help="dir with slices from `split-lora fetch` (reused if layers match; else fetched here)")
     ag.add_argument("--save-dir", default="adapters", help="where this stage saves adapters when stage 0 asks")
     ag.add_argument("--auto-approve", action="store_true", help="approve every pull with min(requested, --max-mem)")
+    ag.add_argument("--no-tui", action="store_true", help="line-by-line output instead of the live terminal panel")
+    ag.add_argument("--no-menubar", action="store_true", help="macOS: don't show the menu bar icon")
+    ag.add_argument("--popup", action="store_true", help="macOS: also ask with a native dialog when a request arrives")
     ag.add_argument("--lease-ttl", type=float, default=600.0,
                     help="seconds without activity from the requester (status polls, steps) before a lease expires and the memory is freed; 0 = never")
     ag.add_argument("--open-gadget", action="store_true", help="macOS: open the Gadget in the browser")

@@ -53,7 +53,7 @@ split-lora share
 split-lora pull mauro-mac.local --toy --steps 10 --prompt hola
 ```
 
-**Habilitar:** en la terminal de `share` aparece `Smoke pide 8 GiB … ¿Aceptar?` (y la notificación de macOS). `s` acepta, un número limita los GiB, `n` rechaza. Enter solo, o cualquier otra cosa, vuelve a preguntar: nunca acepta por default, y lo que se tipeó antes de la pregunta se descarta. La pregunta muestra modelo, capas, cuánto baja a disco y el pico estimado. `pull` avisa a quién está esperando. Por default cada máquina ofrece la mitad de su memoria (`--mem` o `setup --mem` lo cambian). Probado con el toy en una sola Mac; entre dos Macs y con el 27B todavía no.
+**Habilitar:** en la terminal de `share` aparece `Smoke pide 8 GiB … ¿Aceptar?` (y la notificación de macOS). En el panel de `share`: `a` acepta, `+`/`-` cambian los GiB, `n` rechaza (con `--no-tui`: `s`, un número o `n`). Enter no acepta nunca, y lo que se tipeó antes del pedido se descarta. En Mac también se responde desde el ícono **SL** de la barra de menú (`SL ⚠ 8G` cuando hay un pedido), que llega con `split-lora[mlx]`. La pregunta muestra modelo, capas, cuánto baja a disco y el pico estimado. `pull` avisa a quién está esperando. Por default cada máquina ofrece la mitad de su memoria (`--mem` o `setup --mem` lo cambian). Probado con el toy en una sola Mac; entre dos Macs y con el 27B todavía no.
 
 ## Flujo nuevo: agent + pull (recomendado)
 

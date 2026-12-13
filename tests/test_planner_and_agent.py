@@ -375,3 +375,58 @@ def test_pull_releases_leases_by_default_and_on_ctrl_c(agents, monkeypatch):
         run_pull([ok.url()], TOKEN, my_mem=8.0, toy=True, steps=1, approve_timeout=30, ready_timeout=30, poll_interval=0.05,
                  release_after=False, ui=UI(plain=True))
     assert ok.lease["status"] == "released" and ok.node is None  # even with keep-leases, an aborted job gives memory back
+
+
+# --------------------------------------------------------------------------- terminal panel, menu bar, pop-up
+def _state(ag):
+    return http("GET", ag.url() + "/local/state", token=None)[1]
+
+
+def test_menubar_title_and_grant_options(agents):
+    from split_lora.menubar import grant_options, title_for
+
+    assert title_for(None) == "SL ✕"
+    ag = agents("bar", max_mem=8.0)
+    assert title_for(_state(ag)) == "SL ◌"
+    http("POST", ag.url() + "/lease/request", {"lease_id": "M1", "model": "toy", "toy": True, "requested_mem_gb": 6})
+    assert title_for(_state(ag)) == "SL ⚠ 6G"
+    http("POST", ag.url() + "/local/approve", {"lease_id": "M1", "granted_mem_gb": 3}, token=None)
+    assert title_for(_state(ag)) == "SL ● 3G"
+    assert grant_options(12, 8) == [8.0, 4.0, 1.0] and grant_options(1.5, 8) == [1.5, 1.0] and grant_options(0.5, 8) == [1.0]
+
+
+def test_popup_result_parsing_never_defaults_to_yes():
+    from split_lora.popup import parse_result, script
+
+    assert parse_result("button returned:Aceptar, text returned:6, gave up:false\n", 8.0) == 6.0
+    assert parse_result("button returned:Aceptar, text returned:2,5, gave up:false\n", 8.0) == 2.5
+    assert parse_result("button returned:Aceptar, text returned:mucho, gave up:false\n", 8.0) is False
+    assert parse_result("button returned:Rechazar, text returned:8, gave up:false\n", 8.0) is False
+    assert parse_result("button returned:, text returned:8, gave up:true\n", 8.0) is False  # nobody answered
+    assert parse_result("", 8.0) is False  # closed / killed
+    s = script({"requester": 'evil" & do shell script "x', "requested_mem_gb": 8, "model": "toy", "job_type": "train"}, 8.0, 60)
+    assert 'default button "Rechazar"' in s and '\\"' in s  # quotes escaped: requester text cannot break out of the string
+
+
+def test_share_panel_renders_every_state(agents):
+    from rich.console import Console
+
+    from split_lora.share_tui import render
+
+    ag = agents("panel", max_mem=8.0, auto_approve=False)
+    con = Console(width=100, record=True, file=open("/dev/null", "w"))
+
+    def text(sel=None):
+        con.print(render(_state(ag), sel, "http://x.local:8788"))
+        return con.export_text(clear=True)
+
+    assert "LIBRE" in text()
+    http("POST", ag.url() + "/lease/request", {"lease_id": "V1", "model": "toy", "toy": True, "requested_mem_gb": 6, "proposed_layers": [3, 6], "est_download_gb": 4.5})
+    t = text(6.0)
+    assert "PEDIDO ENTRANTE" in t and "3:6" in t
+    assert "~4.5 GB a bajar" in t and "6 GiB" in t
+    http("POST", ag.url() + "/local/approve", {"lease_id": "V1", "granted_mem_gb": 6}, token=None)
+    http("POST", ag.url() + "/lease/commit", {"lease_id": "V1", "stage": 1, "layers": "3:6", "last": True, "toy": True})
+    wait_for(lambda: ag.lease["status"] == "ready")
+    t = text()
+    assert "SIRVIENDO STAGE 1" in t and "capas 3:6" in t and "6 / 16 GiB" in t
