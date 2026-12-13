@@ -58,6 +58,8 @@ def main() -> None:
             a.token = UserSecretsClient().get_secret("SPLIT_LORA_TOKEN")
         except Exception:
             sys.exit('no token: pass --token or set SPLIT_LORA_TOKEN (python -c "import secrets;print(secrets.token_urlsafe(16))")')
+    if shutil.which("nvidia-smi") is None and not a.toy:
+        sys.exit("no GPU in this session (nvidia-smi not found). Settings -> Accelerator -> GPU T4 x2, restart, check with !nvidia-smi.")
     if not a.skip_install:
         sh([sys.executable, "-m", "pip", "install", "-q", os.environ.get("SPLIT_LORA_PIP", DEFAULT_PIP)])
     if shutil.which("cloudflared") is None:
