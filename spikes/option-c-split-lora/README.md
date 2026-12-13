@@ -40,3 +40,5 @@ python memory_calculator.py --json memory_budget.json --md memory_budget.md
 - Splitter HF en Qwen2 y Llama chiquitos (eager y SDPA, embeddings atados, gradient checkpointing): `0.0`.
 
 `0.0` acá quiere decir "mismas operaciones en la misma CPU". Entre una Mac y una T4 no va a ser cero; la cota que importa es la de fp16.
+
+> **Paquete instalable:** este spike quedó empaquetado como `split-lora` en la raíz del repo (`split_lora/`, CLI `split-lora`, cadena de 3 nodos). Ver `README.md` y `docs/quickstart-3node-venue.md`. Este directorio no cambia.

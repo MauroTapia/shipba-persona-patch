@@ -1,0 +1,412 @@
+{
+ "adapters_save_reload": {
+  "loss_trained": 4.66018533706665,
+  "loss_reloaded": 4.66018533706665,
+  "abs_diff": 0.0,
+  "generations_identical": true
+ },
+ "cli_3process_toy": {
+  "steps": 8,
+  "grad_accum": 2,
+  "loss_first_micro": 4.758250713348389,
+  "loss_last_micro": 4.7307844161987305
+ },
+ "fetch_layers_0_2": {
+  "bytes_needed": 2688,
+  "bytes_total": 5760,
+  "range_requests": 9
+ },
+ "fetch_layers_2_4": {
+  "bytes_needed": 1088,
+  "bytes_total": 5760,
+  "range_requests": 9
+ },
+ "fetch_layers_4_6": {
+  "bytes_needed": 1920,
+  "bytes_total": 5760,
+  "range_requests": 10
+ },
+ "generate_mlx_mlx_torch": {
+  "prompt": [
+   5,
+   7,
+   9,
+   11
+  ],
+  "unsplit": [
+   58,
+   34,
+   50,
+   20,
+   40,
+   11,
+   31,
+   38,
+   10,
+   34,
+   20,
+   20,
+   20,
+   40,
+   20,
+   20,
+   20,
+   31,
+   20,
+   20
+  ],
+  "split_kv_cache": [
+   58,
+   34,
+   50,
+   20,
+   40,
+   11,
+   31,
+   38,
+   10,
+   34,
+   20,
+   20,
+   20,
+   40,
+   20,
+   20,
+   20,
+   31,
+   20,
+   20
+  ],
+  "split_no_cache": [
+   58,
+   34,
+   50,
+   20,
+   40,
+   11,
+   31,
+   38,
+   10,
+   34,
+   20,
+   20,
+   20,
+   40,
+   20,
+   20,
+   20,
+   31,
+   20,
+   20
+  ]
+ },
+ "generate_torch_torch_torch": {
+  "prompt": [
+   5,
+   7,
+   9,
+   11
+  ],
+  "unsplit": [
+   58,
+   34,
+   50,
+   20,
+   40,
+   11,
+   31,
+   38,
+   10,
+   34,
+   20,
+   20,
+   20,
+   40,
+   20,
+   20,
+   20,
+   31,
+   20,
+   20
+  ],
+  "split_kv_cache": [
+   58,
+   34,
+   50,
+   20,
+   40,
+   11,
+   31,
+   38,
+   10,
+   34,
+   20,
+   20,
+   20,
+   40,
+   20,
+   20,
+   20,
+   31,
+   20,
+   20
+  ],
+  "split_no_cache": [
+   58,
+   34,
+   50,
+   20,
+   40,
+   11,
+   31,
+   38,
+   10,
+   34,
+   20,
+   20,
+   20,
+   40,
+   20,
+   20,
+   20,
+   31,
+   20,
+   20
+  ]
+ },
+ "max_abs_grad_diff_3stage": 0.0,
+ "mlx_4bit_tiny_3stage_fetched_slices": {
+  "loss_split": 4.515498161315918,
+  "loss_unsplit": 4.515498161315918,
+  "max_abs_grad_diff": 0.0,
+  "generate_identical": true
+ },
+ "parity_2stage_torch_fp32": {
+  "cuts": [
+   [
+    0,
+    3
+   ],
+   [
+    3,
+    6
+   ]
+  ],
+  "backends": [
+   "torch",
+   "torch"
+  ],
+  "loss_split": 4.773001670837402,
+  "loss_unsplit": 4.773001670837402,
+  "loss_abs_diff": 0.0,
+  "max_abs_grad_diff": 0.0,
+  "max_abs_grad": 0.21968817710876465,
+  "lora_tensors_compared": 84,
+  "bytes_up_stage0": 4681
+ },
+ "parity_3stage_adamw_steps": {
+  "steps": 6,
+  "loss_split": [
+   4.773001670837402,
+   4.881002426147461,
+   4.585206031799316,
+   4.621232032775879,
+   4.694540977478027,
+   4.601398468017578
+  ],
+  "loss_unsplit": [
+   4.773001670837402,
+   4.881002426147461,
+   4.585206031799316,
+   4.621232032775879,
+   4.694540977478027,
+   4.601398468017578
+  ],
+  "max_loss_diff": 0.0,
+  "max_abs_weight_diff": 0.0
+ },
+ "parity_3stage_fp16_wire": {
+  "max_abs_grad_diff": 5.0455331802368164e-05,
+  "rel_to_max_grad": 0.0002296679432930449,
+  "loss_abs_diff": 2.956390380859375e-05
+ },
+ "parity_3stage_grad_accum": {
+  "micro_batches": 4,
+  "max_abs_grad_diff": 0.0,
+  "max_abs_weight_diff_after_step": 0.0,
+  "loss_max_diff": 0.0
+ },
+ "parity_3stage_mlx_mlx_mlx": {
+  "cuts": [
+   [
+    0,
+    2
+   ],
+   [
+    2,
+    4
+   ],
+   [
+    4,
+    6
+   ]
+  ],
+  "backends": [
+   "mlx",
+   "mlx",
+   "mlx"
+  ],
+  "loss_split": 4.773000240325928,
+  "loss_unsplit": 4.773001670837402,
+  "loss_abs_diff": 1.430511474609375e-06,
+  "max_abs_grad_diff": 1.4528632164001465e-07,
+  "max_abs_grad": 0.21968817710876465,
+  "lora_tensors_compared": 84,
+  "bytes_up_stage0": 4681
+ },
+ "parity_3stage_mlx_mlx_torch": {
+  "cuts": [
+   [
+    0,
+    2
+   ],
+   [
+    2,
+    4
+   ],
+   [
+    4,
+    6
+   ]
+  ],
+  "backends": [
+   "mlx",
+   "mlx",
+   "torch"
+  ],
+  "loss_split": 4.773000717163086,
+  "loss_unsplit": 4.773001670837402,
+  "loss_abs_diff": 9.5367431640625e-07,
+  "max_abs_grad_diff": 1.6391277313232422e-07,
+  "max_abs_grad": 0.21968817710876465,
+  "lora_tensors_compared": 84,
+  "bytes_up_stage0": 4681
+ },
+ "parity_3stage_torch_fp32": {
+  "cuts": [
+   [
+    0,
+    2
+   ],
+   [
+    2,
+    4
+   ],
+   [
+    4,
+    6
+   ]
+  ],
+  "backends": [
+   "torch",
+   "torch",
+   "torch"
+  ],
+  "loss_split": 4.773001670837402,
+  "loss_unsplit": 4.773001670837402,
+  "loss_abs_diff": 0.0,
+  "max_abs_grad_diff": 0.0,
+  "max_abs_grad": 0.21968817710876465,
+  "lora_tensors_compared": 84,
+  "bytes_up_stage0": 4681
+ },
+ "parity_3stage_torch_mlx_torch": {
+  "cuts": [
+   [
+    0,
+    2
+   ],
+   [
+    2,
+    4
+   ],
+   [
+    4,
+    6
+   ]
+  ],
+  "backends": [
+   "torch",
+   "mlx",
+   "torch"
+  ],
+  "loss_split": 4.773001194000244,
+  "loss_unsplit": 4.773001670837402,
+  "loss_abs_diff": 4.76837158203125e-07,
+  "max_abs_grad_diff": 7.078051567077637e-08,
+  "max_abs_grad": 0.21968817710876465,
+  "lora_tensors_compared": 84,
+  "bytes_up_stage0": 4681
+ },
+ "parity_mlx_3steps_accum2": {
+  "max_abs_weight_diff": 1.1563301086425781e-05
+ },
+ "qwen35_tiny_3stage_mlx_mlx_torch": {
+  "loss_split": 4.516170978546143,
+  "loss_unsplit": 4.516170978546143,
+  "max_abs_grad_diff": 4.470348358154297e-08,
+  "lora_tensors": 28,
+  "generate_split": [
+   36,
+   50,
+   2,
+   44,
+   65,
+   89
+  ],
+  "generate_unsplit": [
+   36,
+   50,
+   2,
+   44,
+   65,
+   89
+  ]
+ },
+ "qwen35_tiny_3stage_torch_torch_torch": {
+  "loss_split": 4.516170978546143,
+  "loss_unsplit": 4.516170978546143,
+  "max_abs_grad_diff": 0.0,
+  "lora_tensors": 28,
+  "generate_split": [
+   36,
+   50,
+   2,
+   44,
+   65,
+   89
+  ],
+  "generate_unsplit": [
+   36,
+   50,
+   2,
+   44,
+   65,
+   89
+  ]
+ },
+ "qwen35_tiny_segment_vs_transformers": {
+  "segment_loss": 4.530352592468262,
+  "transformers_loss": 4.530352592468262,
+  "abs_diff": 0.0
+ },
+ "env": {
+  "python": "3.13.5",
+  "platform": "Linux x86_64",
+  "torch": "2.15.0+cpu",
+  "numpy": "2.5.5",
+  "transformers": "5.27.1",
+  "mlx": "0.32.5",
+  "mlx_device": "Device(cpu, 0)"
+ }
+}

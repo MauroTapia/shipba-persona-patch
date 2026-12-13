@@ -41,3 +41,5 @@ Before/after generations: `results/gen_examples.md`.
 ## Files
 - `kaggle/run.py`, `kaggle/kernel-metadata.json`: the exact kernel that ran.
 - `results/`: results.json, gen_examples.md, train_curve.csv, stage0.log, stage1.log, stage1_metrics.json, kaggle_kernel.log.
+
+> **Package:** this run is now reusable as the `split-lora` package at the repo root (`split_lora/`, `split-lora` CLI). See `README.md` and `docs/quickstart-3node-venue.md`. Nothing in this directory changed.

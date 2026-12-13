@@ -1,0 +1,100 @@
+{
+ "note": "split-lora fetch --dry-run against huggingface.co on 2026-12-13 (headers only, Range requests). bytes = tensor bytes of the slice.",
+ "runs": [
+  {
+   "repo": "mlx-community/Qwen3.8-27B-4bit",
+   "revision": "main",
+   "layers": [
+    0,
+    21
+   ],
+   "n_layers": 64,
+   "tied_embeddings": false,
+   "shards_touched": 2,
+   "tensors": 608,
+   "bytes_needed": 5212848128,
+   "bytes_headers": 198976,
+   "bytes_total_tensors": 16054262240,
+   "fraction": 0.3247,
+   "range_requests": 238,
+   "GB_needed": 5.213,
+   "GB_total": 16.054
+  },
+  {
+   "repo": "mlx-community/Qwen3.8-27B-4bit",
+   "revision": "main",
+   "layers": [
+    21,
+    42
+   ],
+   "n_layers": 64,
+   "tied_embeddings": false,
+   "shards_touched": 1,
+   "tensors": 605,
+   "bytes_needed": 4497686528,
+   "bytes_headers": 94314,
+   "bytes_total_tensors": 16054262240,
+   "fraction": 0.2802,
+   "range_requests": 83,
+   "GB_needed": 4.498,
+   "GB_total": 16.054
+  },
+  {
+   "repo": "mlx-community/Qwen3.8-27B-4bit",
+   "revision": "main",
+   "layers": [
+    0,
+    32
+   ],
+   "n_layers": 64,
+   "tied_embeddings": false,
+   "shards_touched": 2,
+   "tensors": 923,
+   "bytes_needed": 7566395904,
+   "bytes_headers": 198976,
+   "bytes_total_tensors": 16054262240,
+   "fraction": 0.4713,
+   "range_requests": 274,
+   "GB_needed": 7.566,
+   "GB_total": 16.054
+  },
+  {
+   "repo": "Qwen/Qwen3.8-27B",
+   "revision": "main",
+   "layers": [
+    42,
+    64
+   ],
+   "n_layers": 64,
+   "tied_embeddings": false,
+   "shards_touched": 7,
+   "tensors": 292,
+   "bytes_needed": 19274611712,
+   "bytes_headers": 43576,
+   "bytes_total_tensors": 55562855904,
+   "fraction": 0.3469,
+   "range_requests": 21,
+   "GB_needed": 19.275,
+   "GB_total": 55.563
+  },
+  {
+   "repo": "Qwen/Qwen3.8-27B",
+   "revision": "main",
+   "layers": [
+    32,
+    64
+   ],
+   "n_layers": 64,
+   "tied_embeddings": false,
+   "shards_touched": 9,
+   "tensors": 426,
+   "bytes_needed": 26896003584,
+   "bytes_headers": 57480,
+   "bytes_total_tensors": 55562855904,
+   "fraction": 0.4841,
+   "range_requests": 27,
+   "GB_needed": 26.896,
+   "GB_total": 55.563
+  }
+ ]
+}

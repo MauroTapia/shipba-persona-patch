@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "split-lora"
+version = "0.1.0"
+description = "Split-layer LoRA: train one adapter across Macs (MLX) and GPUs (PyTorch), each holding a slice of layers"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+dependencies = ["numpy>=1.26"]
+
+[project.optional-dependencies]
+mlx = ["mlx>=0.30", "mlx-lm>=0.30", "transformers>=4.48"]
+cuda = [
+  "torch>=2.2",
+  "transformers>=4.57",
+  "safetensors>=0.4",
+  "huggingface_hub>=0.24",
+  "accelerate>=0.30",
+  "bitsandbytes>=0.45; platform_system == 'Linux'",
+]
+dev = ["pytest>=8", "torch>=2.2", "transformers>=4.57", "safetensors>=0.4", "huggingface_hub>=0.24"]
+
+[project.scripts]
+split-lora = "split_lora.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["split_lora*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 160

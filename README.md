@@ -1,41 +1,191 @@
-# ShipBA · Persona Patch
+# Split-LoRA · ShipBA
 
-Second brain y repo del proyecto para la hackatón **ShipBA** (domingo 13/12/2026, 9:00–20:00, Buenos Aires).
+Un LoRA entrenado entre varias máquinas que **cada una tiene solo un tramo de capas** del modelo. Por el cable viaja la activación `H_K` hacia adelante y `dL/dH_K` hacia atrás. Cada máquina tiene su LoRA y su AdamW; nadie manda pesos.
 
-**Idea en una línea:** encontrar dentro de un modelo de pesos abiertos la "perilla" que codifica un rasgo de personalidad (empezando por desalineamiento), detectarla en vivo y sacarla con un parche LoRA de rango 1, midiendo cuánto cuesta en capacidad.
+El claim es de capacidad, no de velocidad: un modelo que no entra en una Mac de 16 GB ni en una T4 entra partido en dos o tres. Diseño y memoria: [`docs/rfc-03-split-layer-lora-sharding.md`](docs/rfc-03-split-layer-lora-sharding.md). Términos ([LoRA](brain/04-conceptos/glosario.md), etc.): glosario.
 
-**Estado:** dos productos propuestos. El escáner sigue en `brain/02-producto/decisiones/ADR-001-producto.md`. Option A (gdb para LLMs, el plan listo para el domingo) está en `docs/rfc-01-gdb-llm-weight-patcher.md` y el spike en `spikes/option-a-gdb-patcher/`. Ver `brain/02-producto/decisiones/ADR-002-gdb-llm.md`.
+Este repo es también el second brain del proyecto (ver [Second brain](#second-brain) al final y `AGENTS.md`).
 
-**Métricas, para leerlas:** [página interactiva](docs/theory/metricas-rfc-y-papers.html) (un solo HTML, se abre en el navegador sin servidor). Estrategia de producto contra harness: `brain/02-producto/producto-vs-harness.md`.
+## Arquitectura
 
-## Cómo está organizado
+```
+ Stage 0 · Mac de Smoke (MLX)        Stage 1 · Mac de Mauro (MLX)         Stage 2 · Kaggle T4x2 (PyTorch, NF4)
+ embed + capas 0..20 + LoRA          capas 21..41 + LoRA                  capas 42..63 + norm + lm_head + LoRA
+ datos, tokenizer, schedule de lr    relay del medio                       loss
+        │                                   │                                     │
+        │ POST /step  H_21 (fp16), labels   │ POST /step  H_42 (fp16), labels     │
+        ├──────────── LAN (.local) ────────►├──────── cloudflared tunnel ────────►│ forward + loss + backward
+        │                                   │                                     │
+        │◄──────── dL/dH_21 (fp32), loss ───┤◄──────── dL/dH_42 (fp32), loss ─────┤
+   mx.vjp(g_21) → grads LoRA 0..20     mx.vjp(g_42) → grads LoRA 21..41       autograd → grads LoRA 42..63
+   AdamW si meta.step                  + g_21 para Stage 0; AdamW si step     AdamW si meta.step
+```
+
+- **Protocolo SBC1:** `b"SBC1"` + largo + header JSON + bytes crudos. Sin pickle. Byte a byte igual al del spike y al de los kernels de Kaggle (`split_lora/protocol.py`; hay test).
+- **Transporte:** HTTP con `Authorization: Bearer <token>` (401 si no coincide), keep-alive, reintentos con `req_id` (un reintento devuelve la respuesta cacheada, nunca aplica dos veces el paso).
+- **Guardas de la cadena:** cada request lleva `at_layer` y un fingerprint del modelo; si las `--layers` no encajan o el modelo es otro, el stage responde 409 con el motivo.
+- **Grad accumulation:** `meta.step` marca el último micro-batch; `loss_scale = 1/grad_accum`. Stage 0 manda el `lr` del paso a toda la cadena.
+- **fp16 en la T4:** loss scaling estático dentro del stage; por el cable el gradiente va siempre desescalado en fp32. Un micro-paso no finito salta el `step` en **todos** los stages.
+- **MLX:** `mx.vjp` con el cotangente recibido y `mx.checkpoint` por capa (solo quedan vivas las entradas de cada capa). Todas las operaciones MLX corren en un único thread (los streams de MLX son por thread).
+
+## Estado: qué está probado y qué no
+
+| Qué | Estado |
+| --- | --- |
+| Cadena de **3 nodos** (Mac → Mac → Kaggle) | **Probada en CPU con modelo toy y con un Qwen3.5 chiquito aleatorio; todavía no corrida en vivo en hardware.** |
+| 2 nodos Mac M5 (MLX) ↔ Kaggle T4x2, Qwen3.8-27B, 20 pasos | Corrido en vivo (scripts del spike, no este paquete). Números abajo. |
+| 2 procesos en Kaggle T4x2, Qwen3.8-27B, 64 capas, corte K=32, tarea held-out | Corrido en vivo (spike `split_lora_qwen27b_gen`). Números abajo. |
+| Este paquete en CUDA + bitsandbytes NF4 | **Sin correr.** El camino (`HFTorchSegment`) se probó en CPU fp32; el cargado NF4 + `device_map` sale del kernel que sí corrió. |
+| Este paquete con `mlx-community/Qwen3.8-27B-4bit` real | **Sin correr.** Probado con una conversión 4-bit de `mlx_lm` de un Qwen3.5 chiquito (mismo código de arquitectura). |
+| `split-lora fetch --dry-run` contra Hugging Face real | Corrido (solo headers). Ver números. |
+
+## Instalar
+
+```bash
+# Mac (Apple Silicon)
+pip install "split-lora[mlx] @ git+https://github.com/MauroTapia/shipba-persona-patch@feat/split-lora-3node-package"
+# Linux / Kaggle con GPU
+pip install "split-lora[cuda] @ git+https://github.com/MauroTapia/shipba-persona-patch@feat/split-lora-3node-package"
+# desarrollo (CPU)
+pip install torch --index-url https://download.pytorch.org/whl/cpu && pip install -e ".[dev]" && pip install "mlx[cpu]" mlx-lm
+split-lora doctor          # mlx / torch / cuda / cloudflared, y ping a --next-url
+```
+
+La URL de git funciona cuando la rama esté pusheada. Para el túnel: `brew install cloudflared` (Mac) o el binario de GitHub en Linux (el launcher de Kaggle lo baja solo).
+
+## CLI
+
+| Comando | Qué hace |
+| --- | --- |
+| `split-lora serve --stage N --layers A:B --token T [--next-url URL] [--tunnel] [--model DIR_O_REPO \| --toy] [--backend mlx\|torch] [--last] [--port 8788] [--wire fp16]` | Stage ≥ 1. Con `--next-url` es relay del medio; sin él es el último (loss + backward). `--tunnel` abre un quick tunnel de cloudflared e imprime la URL. |
+| `split-lora train --stage 0 --layers 0:K --next-url URL --token T --data train.jsonl [--eval-data held.jsonl] [--steps] [--grad-accum] [--lr] [--schedule cosine --warmup 3] [--save-adapters DIR]` | Stage 0: datos, embedding, capas `0:K`, maneja la cadena. Al final cada stage guarda su tramo en su propia máquina. |
+| `split-lora fetch --repo R --layers A:B [--out DIR] [--dry-run]` | Baja con HTTP Range **solo** los tensores del tramo (+ embed si `A=0`, + norm/lm_head si `B` es la última). `HF_TOKEN` si el repo es gated. |
+| `split-lora generate --layers 0:K --next-url URL --token T --prompt "..." [--load-adapters DIR] [--no-cache]` | Greedy partido en la cadena, con KV cache por stage (`--no-cache` recalcula todo; mismo resultado, más lento). |
+| `split-lora doctor [--next-url URL --token T]` | Backends disponibles y `/health` de toda la cadena hacia adelante. |
+
+`--model` acepta un directorio (salida de `fetch`) o un repo de HF (lo baja solo, solo el tramo, a `~/.cache/split-lora`). Datos: JSONL con `{"prompt","completion"}` (loss solo en la completion) o `{"text"}`. La tarea de la corrida de generalización está en `examples/json_task_{train,heldout}.jsonl` (`python examples/make_json_task.py` la regenera).
+
+Adapters: cada stage escribe `stageN_lora.safetensors` + `stageN_manifest.json` (stage, capas, rank, alpha, modelo, fingerprint, sha256). Al recargar se valida todo; si no encaja, error claro.
+
+## 5-Minute Venue Quickstart
+
+Corte para Qwen3.8-27B (64 capas): **0:21 | 21:42 | 42:64**. Detalle y troubleshooting: [`docs/quickstart-3node-venue.md`](docs/quickstart-3node-venue.md).
+
+**0 · Token (una vez, se comparte por chat privado):**
+```bash
+python -c "import secrets;print(secrets.token_urlsafe(16))"
+```
+
+**1 · Kaggle (GPU T4 x2, Internet ON), primero.** En una celda:
+```bash
+!wget -q https://raw.githubusercontent.com/MauroTapia/shipba-persona-patch/feat/split-lora-3node-package/kaggle/serve_last_stage.py
+!SPLIT_LORA_TOKEN=<TOKEN> python serve_last_stage.py --stage 2 --layers 42:64
+# imprime:  Stage 2 public URL:  https://<algo>.trycloudflare.com
+```
+
+**2 · Mac de Mauro (Stage 1, relay):**
+```bash
+export SPLIT_LORA_TOKEN=<TOKEN>
+split-lora fetch --repo mlx-community/Qwen3.8-27B-4bit --layers 21:42 --out ~/models/q38-21-42
+split-lora serve --stage 1 --layers 21:42 --model ~/models/q38-21-42 --backend mlx \
+  --next-url https://<kaggle>.trycloudflare.com --port 8788 --wire fp16
+```
+
+**3 · Mac de Smoke (Stage 0, entrena):**
+```bash
+export SPLIT_LORA_TOKEN=<TOKEN>
+split-lora fetch --repo mlx-community/Qwen3.8-27B-4bit --layers 0:21 --out ~/models/q38-0-21
+split-lora doctor --next-url http://<mauro>.local:8788
+split-lora train --stage 0 --layers 0:21 --model ~/models/q38-0-21 --backend mlx \
+  --next-url http://<mauro>.local:8788 --wire fp16 \
+  --data examples/json_task_train.jsonl --eval-data examples/json_task_heldout.jsonl \
+  --steps 20 --grad-accum 4 --lr 2e-4 --schedule cosine --warmup 3 --save-adapters ~/adapters
+```
+
+**Fallback 2 nodos** (Mac → Kaggle): Kaggle `python serve_last_stage.py --stage 1 --layers 32:64`; Mac `split-lora train --layers 0:32 --model <fetch 0:32> --next-url https://<kaggle>.trycloudflare.com ...`.
+
+## Números medidos
+
+Todo sale de archivos del repo o de los tests de esta rama. Nada estimado.
+
+**Tests de este paquete** (Linux CPU, torch 2.15.0+cpu, mlx 0.32.5 CPU, mlx-lm 0.32.2, transformers 5.27.1; `tests/results/test_metrics.json`, resumen en `tests/results/pytest_summary.txt`):
+
+| Prueba (HTTP real en 127.0.0.1, contra el modelo sin partir) | Máx. \|diff\| de grad LoRA |
+| --- | --- |
+| Toy, 3 stages torch, fp32 (84 tensores LoRA) | **0.0** (loss también 0.0) |
+| Toy, 2 stages torch, fp32 | 0.0 |
+| Toy, 3 stages, grad accum (3 micro-batches + paso) | 0.0 en grads y pesos |
+| Toy, 3 stages, 6 pasos AdamW con lr variable | 0.0 en loss y pesos |
+| Toy, 3 stages, cable fp16 | 5.05e-5 (2.3e-4 relativo al grad máximo) |
+| Toy, torch → **MLX (relay del medio)** → torch | 7.08e-8 |
+| Toy, MLX → MLX → torch / MLX × 3 | 1.64e-7 / 1.45e-7 |
+| Qwen3.5 chiquito aleatorio (híbrido lineal/full attention), 0:3 \| 3:5 \| 5:8: torch × 3 / MLX → MLX → torch | 0.0 / 4.47e-8; generación greedy idéntica |
+| El mismo, convertido a 4-bit con `mlx_lm`, slices bajados con `fetch`, MLX × 3 | 0.0; generación idéntica |
+| Segment de 8 capas vs `Qwen3_5ForCausalLM` de transformers (LoRA en cero) | loss idéntica (diff 0.0) |
+
+Además: guardar/recargar adapters da loss idéntica (diff 0.0) y misma generación; token incorrecto → 401; capas que no encajan → 409; `generate` partido (con y sin KV cache) = `generate` sin partir.
+
+**`split-lora fetch --dry-run` contra Hugging Face** (13/12/2026, solo headers; `tests/results/fetch_dryrun_qwen38_27b.json`):
+
+| Repo | Capas | Tensores | GB a bajar | GB del checkpoint |
+| --- | --- | --- | --- | --- |
+| `mlx-community/Qwen3.8-27B-4bit` | 0:21 | 608 | 5.213 | 16.054 |
+| `mlx-community/Qwen3.8-27B-4bit` | 21:42 | 605 | 4.498 | 16.054 |
+| `mlx-community/Qwen3.8-27B-4bit` | 0:32 | 923 | 7.566 | 16.054 |
+| `Qwen/Qwen3.8-27B` (bf16) | 42:64 | 292 | 19.275 | 55.563 |
+| `Qwen/Qwen3.8-27B` (bf16) | 32:64 | 426 | 26.896 | 55.563 |
+
+La fila 0:32 coincide con lo que bajó la Mac en la corrida en vivo: 7.57 GB, 923 tensores.
+
+**Corrida en vivo, 2 nodos: MacBook Air M5 16 GB (MLX, 4-bit) ↔ Kaggle T4x2 (NF4), Qwen3.8-27B, K=32** (`spikes/option-c-split-lora/results/qwen27b_e2e_summary.md`):
+
+- 20 pasos, B=1, T=128, texto real. Loss media en las mismas 8 ventanas: 0.812 (pasada 1) → 0.603 (pasada 2), −26%. Held-out 1.371 → 1.503: **sin mejora en held-out** (20 pasos sobre 8 ventanas sobreajusta). Muestra que el split entrena punta a punta, no que generalice.
+- Grads de Stage 0 finitos 20/20; Stage 1 aplicó 19/20 pasos (el guard de overflow fp16 saltó uno).
+- Cable por paso: 1.31 MB de subida (`H_32` fp16) + 2.62 MB de bajada (`dL/dH_32` fp32). Round trip de red mediano 1.91 s.
+- Paso mediano punta a punta 62.8 s, dominado por la Mac con presión de memoria; Stage 1 + red ≈ 3.2 s. Stage 1: 1,310 ms por paso.
+- Pico de memoria: Mac 9.10 GiB unificada (con `mx.checkpoint`); T4s 6.26 / 7.44 GiB.
+- La Mac bajó 7.57 GB (923 tensores) con HTTP Range en vez de los 16.05 GB del checkpoint.
+
+**Corrida de generalización, 2 procesos en Kaggle T4x2, Qwen3.8-27B, 64 capas, K=32** (`spikes/split_lora_qwen27b_gen/results/results.json`). Tarea: mensaje en castellano → JSON fijo; 80 ejemplos de train (29 templates), 20 held-out de 10 templates **distintos**. NF4, LoRA r=16, 2 épocas, 39/40 pasos aplicados.
+
+| Métrica (held-out, n=20) | Antes | Después |
+| --- | --- | --- |
+| Loss held-out (media por token) | 0.9350 | 0.004017 |
+| Exact match (6 campos) | 0% | 90% (18/20) |
+| JSON válido | 85% | 100% |
+| Schema exacto | 0% | 100% |
+
+- Save/reload de los dos adapters: diferencia relativa de loss 0.0, generaciones idénticas.
+- Pico de VRAM: 6.394 GiB (Stage 0, GPU 0) y 8.766 GiB (Stage 1, GPU 1). Micro-paso mediano 2,677 ms.
+
+## Tests
+
+```bash
+pytest -q          # CPU; los tests de MLX corren si está mlx (Linux: pip install "mlx[cpu]" mlx-lm)
+```
+
+## Layout
+
+| Ruta | Qué hay |
+| --- | --- |
+| `split_lora/` | El paquete: `protocol.py` (SBC1), `transport.py` (HTTP + auth + reintentos), `node.py` (relay/último stage y driver del Stage 0), `stages/` (torch: toy y HF/NF4; mlx: toy y `mlx_lm`), `fetch.py`, `adapters.py`, `tunnel.py`, `data.py`, `cli.py` |
+| `kaggle/serve_last_stage.py` | Launcher del último stage para un notebook de Kaggle |
+| `tests/` | Suite de pytest; `tests/results/` tiene las métricas medidas |
+| `examples/` | Datos JSONL de la tarea de generalización |
+| `spikes/option-c-split-lora/`, `spikes/split_lora_qwen27b_gen/` | Los spikes originales y sus resultados (sin tocar) |
+| `docs/` | RFCs, pitch y el quickstart del venue |
+
+## Second brain
+
+Hackatón **ShipBA** (domingo 13/12/2026, Buenos Aires). Reglas: inbox primero (`brain/00-inbox/`), una decisión = un ADR (`brain/02-producto/decisiones/`), bitácora diaria (`brain/08-bitacora/`), links en vez de copias (`brain/04-conceptos/glosario.md`). Para agentes de IA: `AGENTS.md`.
 
 | Carpeta | Qué hay |
 | --- | --- |
-| `brain/00-inbox/` | Notas sueltas sin procesar. Todo lo nuevo entra acá primero. |
-| `brain/01-proyecto/` | Visión, RFC, roadmap y riesgos. La fuente de verdad del plan. |
-| `brain/02-producto/` | Brainstorm de productos y decisiones (ADRs). |
-| `brain/03-investigacion/` | Notas de papers, orden de lectura y resultados del prototipo. |
-| `brain/04-conceptos/` | Glosario en criollo de todos los términos técnicos. |
-| `brain/05-infra/` | GPUs, costos y cuentas. |
-| `brain/06-pitch/` | Jurado, guion y preguntas esperadas. |
-| `brain/07-diseno/` | Dirección visual de la web y la demo. |
-| `brain/08-bitacora/` | Un archivo por día con lo que se hizo y se decidió. |
-| `docs/theory/` | Explainers HTML autocontenidos. Plantilla en `_template.html`. |
-| `docs/` | RFCs de ejecución. Option A: `docs/rfc-01-gdb-llm-weight-patcher.md`. |
-| `spikes/option-a-gdb-patcher/` | Spike del breakpoint y del parche de rango 1. Corre sin GPU en `--mode synthetic`. |
-| `spikes/option-c-split-lora/` | Option C: LoRA partido por capas entre máquinas de 16 GB. RFC en `docs/rfc-03-split-layer-lora-sharding.md`. Corre en CPU. |
-| `core/ evals/ infra/ cli/ web/` | Código (vacío hasta confirmar el reglamento sobre código previo). |
+| `brain/01-proyecto/` | Visión, RFC, roadmap y riesgos |
+| `brain/02-producto/` | Brainstorm de productos y ADRs |
+| `brain/03-investigacion/` | Papers y resultados |
+| `brain/04-conceptos/` | Glosario |
+| `brain/05-infra/` · `06-pitch/` · `07-diseno/` · `08-bitacora/` | Infra, pitch, diseño, bitácora |
+| `docs/` | RFC-01 (Option A), RFC-02 (Option B), RFC-03 (Option C, este split) |
 
-## Reglas del second brain
-
-1. **Inbox primero.** Cualquier idea, link o duda va a `brain/00-inbox/` sin pensar dónde va. Se ordena después.
-2. **Una decisión = un ADR.** Si algo se decide (modelo, producto, estética), se escribe en `brain/02-producto/decisiones/` con el template.
-3. **Bitácora diaria.** Al final de cada sesión, 5 líneas en `brain/08-bitacora/AAAA-MM-DD.md`.
-4. **Links, no copias.** Si un concepto ya está en el glosario, se linkea en vez de explicarlo de nuevo.
-5. **Para agentes de IA:** ver `AGENTS.md`.
-
-## Equipo
-
-- **Mauro Tapia:** infraestructura, evaluaciones, CLI, web y demo.
-- **Christian Rojas:** núcleo de ML (direcciones, intervenciones, parche) y experimentos.
+Equipo: **Mauro Tapia** (infraestructura, evaluaciones, CLI, web y demo) y **Christian Rojas** (núcleo de ML y experimentos).
