@@ -1,0 +1,568 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>split-lora · pitch</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#000; --ink:#F5F5F5; --ink2:#B3AFA5; --ink3:#8E8A80; --ink4:#6A665F; --line:#2A2927; --sig:#FF6B33;
+    --sans:'Hanken Grotesk','Helvetica Neue',Arial,sans-serif; --mono:'IBM Plex Mono',ui-monospace,monospace;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font-family:var(--sans);overflow:hidden}
+  #bg{position:fixed;inset:0;width:100%;height:100%;pointer-events:none}
+  #viewport{position:fixed;inset:0;display:flex;align-items:center;justify-content:center}
+  #stage{position:relative;width:1600px;height:900px;transform-origin:center center;flex:none}
+  .slide{position:absolute;inset:0;visibility:hidden}
+  .slide.on{visibility:visible}
+  .label{font-family:var(--mono);font-size:13px;line-height:16px;font-weight:500;color:var(--ink3)}
+  h1{margin:0;font-weight:600;letter-spacing:-0.035em;line-height:1}
+  .mono{font-family:var(--mono)}
+  canvas.fig{position:absolute;display:block}
+  .glow{position:absolute;border-radius:50%;background:radial-gradient(circle,rgba(245,245,245,.075) 0%,rgba(245,245,245,0) 65%);pointer-events:none}
+
+  /* nav pill, AMBP style */
+  #nav{position:fixed;top:18px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:4px;padding:6px 6px 6px 16px;border-radius:999px;background:rgba(18,18,18,.82);box-shadow:inset 0 0 0 1px #262626;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);z-index:10}
+  #nav .brand{font:700 17px var(--sans)!important;letter-spacing:-0.02em;color:var(--ink)!important;margin-right:6px;padding-left:0!important}
+  #nav .brand.on{background:none!important;box-shadow:none!important;color:var(--ink)!important}
+  #nav button{font:500 14px var(--sans);color:var(--ink2);background:none;border:0;padding:8px 14px;border-radius:999px;cursor:pointer}
+  #nav button:hover{color:var(--ink)}
+  #nav button.on{background:var(--ink);color:#000}
+  #nav .sep{width:1px;height:18px;background:#333;margin:0 6px}
+  #foot{position:fixed;left:24px;right:24px;bottom:18px;display:flex;justify-content:space-between;font:500 13px var(--mono);color:var(--ink4);z-index:10;pointer-events:none}
+  #timer.run{color:var(--ink2)} #timer.over{color:var(--sig)}
+  #hint{position:fixed;left:50%;transform:translateX(-50%);bottom:18px;transition:opacity .6s;font:500 12px var(--mono);color:var(--ink4);z-index:10}
+
+  /* intro */
+  #nameWrap{position:absolute;left:0;right:0;top:300px;height:260px}
+  #nameWrap .strip{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:230px;line-height:1;letter-spacing:-0.06em;will-change:transform,opacity,filter}
+  #nameWrap .strip span{background:linear-gradient(180deg,#FFFFFF 0%,#F5F5F5 45%,#9C9993 100%);-webkit-background-clip:text;background-clip:text;color:transparent;padding:0 .04em .12em}
+  #introLabel,#introTag{position:absolute;left:0;right:0;text-align:center}
+  #introTag{top:590px;font-size:28px;line-height:1.3;color:var(--ink2)}
+  #introLabel{top:250px}
+  .namefloor{left:450px;top:560px;width:700px;height:120px}
+  /* light & depth */
+  body{background:radial-gradient(120% 80% at 50% -10%, #15161b 0%, #07070a 45%, #000 75%)}
+  #viewport::after{content:"";position:fixed;inset:0;pointer-events:none;background:radial-gradient(130% 100% at 50% 45%, transparent 55%, rgba(0,0,0,.65) 100%)}
+  h1{background:linear-gradient(180deg,#FFFFFF 0%,#F5F5F5 40%,#A9A6A0 100%);-webkit-background-clip:text;background-clip:text;color:transparent;padding-bottom:.1em;margin-bottom:-.1em}
+  canvas.fig{filter:drop-shadow(0 0 1.5px rgba(255,255,255,.35)) drop-shadow(0 0 14px rgba(170,185,255,.10))}
+  .floor{position:absolute;border-radius:50%;pointer-events:none;background:radial-gradient(closest-side, rgba(190,200,255,.16), rgba(190,200,255,.05) 55%, transparent 100%);filter:blur(6px)}
+  #nav{background:linear-gradient(180deg,rgba(34,34,38,.88),rgba(14,14,16,.88));box-shadow:inset 0 1px 0 rgba(255,255,255,.08), inset 0 0 0 1px #262626, 0 10px 40px rgba(0,0,0,.6), 0 0 60px rgba(160,170,255,.05)}
+  #nav button.on{background:linear-gradient(180deg,#FFFFFF,#DCDAD5);box-shadow:0 1px 0 rgba(255,255,255,.6) inset, 0 4px 18px rgba(255,255,255,.12)}
+  .pill.solid{background:linear-gradient(180deg,#FFFFFF,#D9D7D2);box-shadow:0 6px 24px rgba(255,255,255,.10), inset 0 1px 0 #fff}
+  .pill.ghost{background:linear-gradient(180deg,rgba(255,255,255,.06),rgba(255,255,255,0));box-shadow:inset 0 0 0 1.5px rgba(245,245,245,.85), 0 6px 24px rgba(0,0,0,.5)}
+  .bar{box-shadow:0 0 18px rgba(255,255,255,.10)}
+  .card{background:linear-gradient(180deg,rgba(255,255,255,.045),rgba(255,255,255,.01));border-radius:14px;padding:22px 24px!important;border-top:0!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.08), inset 0 0 0 1px rgba(255,255,255,.05), 0 20px 50px rgba(0,0,0,.55)}
+  @media (prefers-reduced-motion: reduce){ .bar{transition:none!important} }
+
+  /* problema */
+  .bars{display:flex;flex-direction:column;gap:14px}
+  .barrow{display:grid;grid-template-columns:300px 1fr;align-items:center;gap:16px}
+  .barrow > span{font-size:16px;line-height:1.3;color:var(--ink2)}
+  .bar{height:22px;border-radius:0 4px 4px 0;width:0;transition:width .9s cubic-bezier(.2,.7,.2,1)}
+  .news > div{padding:14px 0;border-top:1px solid var(--line);display:grid;grid-template-columns:230px 1fr;gap:16px;align-items:baseline}
+  .news .src{font:500 12px var(--mono);color:var(--ink3)}
+  .news .t{font-size:19px;line-height:1.35;font-weight:500}
+  .pill{display:inline-block;border-radius:999px;padding:8px 18px;font:500 16px var(--mono);white-space:nowrap}
+  .pill.solid{background:var(--ink);color:#000}
+  .pill.ghost{box-shadow:inset 0 0 0 1.5px var(--ink);color:var(--ink)}
+  .fig-num{font:500 56px/1 var(--mono)}
+  .fig-unit{font-size:20px;color:var(--ink3)}
+</style>
+</head>
+<body>
+<canvas id="bg" aria-hidden="true"></canvas>
+
+<nav id="nav" aria-label="Slides">
+  <button class="brand" data-go="0" id="brand">leare</button>
+  <button data-go="1">Problema</button>
+  <button data-go="2">Solución</button>
+  <button data-go="3">Esta sala</button>
+  <button data-go="4">Extra</button>
+  <span class="sep"></span>
+  <button data-go="5">Respaldo</button>
+</nav>
+<div id="hint">← → para pasar · N cambia el nombre · T reinicia el reloj · F pantalla completa</div>
+
+<div id="viewport"><div id="stage">
+
+  <!-- 0 · INTRO -->
+  <section class="slide" data-name="intro">
+    <div class="glow" style="left:400px;top:40px;width:800px;height:800px"></div>
+    <div class="floor namefloor"></div>
+    <span class="label" id="introLabel"></span>
+    <div id="nameWrap" role="heading" aria-level="1"></div>
+    <p id="introTag" style="margin:0">Entrená modelos con el cómputo de todos.</p>
+  </section>
+
+  <!-- 1 · PROBLEMA -->
+  <section class="slide" data-name="problema">
+    <div class="glow" style="left:900px;top:80px;width:760px;height:760px"></div>
+    <div style="position:absolute;left:64px;top:150px;width:760px;display:flex;flex-direction:column;gap:64px">
+      <h1 style="font-size:80px;letter-spacing:-0.04em">Entrenar está limitado al cómputo que tenés.</h1>
+      <div style="display:flex;gap:64px">
+        <div style="display:flex;flex-direction:column;gap:10px"><span class="fig-num" style="font-size:64px">5×</span><span style="font-size:19px;color:var(--ink2)">por año crece lo que<br>pide entrenar</span></div>
+        <div style="display:flex;flex-direction:column;gap:10px"><span class="fig-num" style="font-size:64px">95%</span><span style="font-size:19px;color:var(--ink2)">de las GPUs de empresas<br>está sin usar</span></div>
+      </div>
+    </div>
+    <span class="mono" style="position:absolute;left:64px;bottom:64px;font-size:11px;color:var(--ink4)">Epoch AI, 2026 · Cast AI, 2026</span>
+    <div class="floor" style="left:900px;top:690px;width:520px;height:120px"></div>
+    <canvas class="fig" id="figProblem" style="left:876px;top:120px" data-w="720" data-h="660" aria-label="Un modelo de 64 capas; en 16 GB entran unas 18"></canvas>
+  </section>
+
+  <!-- 2 · SOLUCIÓN -->
+  <section class="slide" data-name="solucion">
+    <div class="glow" style="left:760px;top:40px;width:840px;height:840px"></div>
+    <div style="position:absolute;left:64px;top:150px;width:680px;display:flex;flex-direction:column;gap:56px">
+      <h1 style="font-size:80px;letter-spacing:-0.04em">Un pool para pedir y dar cómputo.</h1>
+      <div style="display:flex;flex-direction:column;gap:20px">
+        <div style="display:flex;align-items:center;gap:20px"><span class="pill solid">leare pull</span><span style="font-size:22px;color:var(--ink2)">pedís</span></div>
+        <div style="display:flex;align-items:center;gap:20px"><span class="pill ghost">leare share</span><span style="font-size:22px;color:var(--ink2)">das</span></div>
+      </div>
+      <p style="margin:0;font-size:24px;line-height:1.35;color:var(--ink2)">Mac con MLX + NVIDIA con CUDA,<br><span style="color:var(--ink)">el mismo modelo.</span></p>
+    </div>
+    <span class="mono" style="position:absolute;left:64px;bottom:64px;font-size:11px;color:var(--ink4)">público u on-premise</span>
+    <div class="floor" style="left:820px;top:760px;width:500px;height:110px"></div>
+    <canvas class="fig" id="figSolution" style="left:812px;top:50px" data-w="780" data-h="800" aria-label="El modelo partido: capas de abajo en una Mac con MLX, de arriba en Kaggle con CUDA; suben activaciones y bajan gradientes"></canvas>
+  </section>
+
+  <!-- 3 · ESTA SALA -->
+  <section class="slide" data-name="sala">
+    <div class="glow" style="left:760px;top:60px;width:820px;height:820px"></div>
+    <div style="position:absolute;left:64px;top:150px;width:700px;display:flex;flex-direction:column;gap:40px">
+      <h1 style="font-size:80px;letter-spacing:-0.04em">Esta sala ya es un cluster.</h1>
+      <div style="display:flex;flex-direction:column;gap:8px">
+        <span class="fig-num" style="font-size:120px;letter-spacing:-0.03em"><span id="roomGB">0</span><span class="fig-unit" style="font-size:36px"> GB</span></span>
+        <span style="font-size:20px;color:var(--ink2)"><span id="roomN">0</span> laptops × 16 GB</span>
+      </div>
+      <div id="roomPunch" style="display:flex;flex-direction:column;gap:10px;opacity:0;transition:opacity .6s">
+        <span style="font-size:30px;font-weight:600;letter-spacing:-0.02em">= la memoria de 12 H100.</span>
+        <span style="font-size:22px;color:var(--ink2)">Ahí entran los pesos de un modelo de 400B.</span>
+      </div>
+    </div>
+    <span class="mono" style="position:absolute;left:64px;bottom:64px;font-size:11px;color:var(--ink4)">estimado: 80 personas, 60 laptops · memoria, no velocidad</span>
+    <div class="floor" style="left:860px;top:700px;width:620px;height:120px"></div>
+    <canvas class="fig" id="figRoom" style="left:812px;top:90px" data-w="780" data-h="720" aria-label="Sesenta laptops encendiéndose una por una"></canvas>
+  </section>
+
+  <!-- 4 · EXTRA -->
+  <section class="slide" data-name="extra">
+    <div class="glow" style="left:420px;top:260px;width:760px;height:760px"></div>
+    <h1 style="position:absolute;left:64px;right:64px;top:150px;font-size:96px;letter-spacing:-0.045em;text-align:center">Y no termina en LoRA.</h1>
+    <div class="floor" style="left:150px;top:690px;width:320px;height:70px"></div><div class="floor" style="left:640px;top:690px;width:320px;height:70px"></div><div class="floor" style="left:1130px;top:690px;width:340px;height:70px"></div>
+    <canvas class="fig" id="figExtra" style="left:64px;top:390px" data-w="1472" data-h="380" aria-label="Un XGBoost, una red simple y un Transformer entero"></canvas>
+    <div style="position:absolute;left:64px;right:64px;top:780px;display:grid;grid-template-columns:repeat(3,1fr);text-align:center;font-size:30px;font-weight:600;letter-spacing:-0.02em">
+      <span>XGBoost</span><span>Una red simple</span><span>Un Transformer</span>
+    </div>
+  </section>
+
+  <!-- 5 · RESPALDO -->
+  <section class="slide" data-name="respaldo">
+    <div style="position:absolute;left:64px;right:64px;top:150px;display:flex;flex-direction:column;gap:56px">
+      <h1 style="font-size:64px">Un 27B, entre una MacBook Air y Kaggle.</h1>
+      <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:24px">
+        <div class="card" style="display:flex;flex-direction:column;gap:10px"><span class="fig-num">9,10 <span class="fig-unit">GiB</span></span><span style="color:var(--ink2);font-size:17px">pico en la Mac</span></div>
+        <div class="card" style="display:flex;flex-direction:column;gap:10px"><span class="fig-num">62,8 <span class="fig-unit">s</span></span><span style="color:var(--ink2);font-size:17px">por paso</span></div>
+        <div class="card" style="display:flex;flex-direction:column;gap:10px"><span class="fig-num">3,9 <span class="fig-unit">MB</span></span><span style="color:var(--ink2);font-size:17px">por el cable, por paso</span></div>
+        <div class="card" style="display:flex;flex-direction:column;gap:10px"><span class="fig-num">0 → 90 <span class="fig-unit">%</span></span><span style="color:var(--ink2);font-size:17px">aciertos en datos nuevos</span></div>
+      </div>
+    </div>
+    <span style="position:absolute;left:64px;bottom:64px;font-size:14px;color:var(--ink3)">El aprendizaje se midió con dos procesos en Kaggle.</span>
+  </section>
+
+
+  <!-- 6 · RESPALDO: ENTRENAMIENTO, NO INFERENCIA -->
+  <section class="slide" data-name="bits">
+    <div style="position:absolute;left:64px;right:64px;top:150px;display:flex;flex-direction:column;gap:48px">
+      <h1 style="font-size:64px">Entrenamiento, no inferencia.</h1>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:24px">
+        <div class="card" style="display:flex;flex-direction:column;gap:12px"><span class="label">inferencia</span><span class="fig-num">1,91 <span class="fig-unit">s</span></span><span style="color:var(--ink2);font-size:19px">de red por cada palabra. Cada token cruza todas las máquinas.</span></div>
+        <div class="card" style="display:flex;flex-direction:column;gap:12px;box-shadow:inset 0 0 0 1px rgba(255,107,51,.35), 0 20px 50px rgba(0,0,0,.55)"><span class="label" style="color:var(--sig)">entrenamiento</span><span class="fig-num">3 <span class="fig-unit">%</span></span><span style="color:var(--ink2);font-size:19px">del paso es red: 1,91 s de 62,8 s. Un cruce por paso.</span></div>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:24px">
+        <div class="card" style="display:flex;flex-direction:column;gap:8px"><span class="fig-num" style="font-size:40px">4 <span class="fig-unit">bits</span></span><span style="color:var(--ink2);font-size:16px">los pesos. No viajan.</span></div>
+        <div class="card" style="display:flex;flex-direction:column;gap:8px"><span class="fig-num" style="font-size:40px">16 <span class="fig-unit">bits</span></span><span style="color:var(--ink2);font-size:16px">activaciones, hacia adelante</span></div>
+        <div class="card" style="display:flex;flex-direction:column;gap:8px"><span class="fig-num" style="font-size:40px">32 <span class="fig-unit">bits</span></span><span style="color:var(--ink2);font-size:16px">gradientes, hacia atrás</span></div>
+        <div class="card" style="display:flex;flex-direction:column;gap:8px"><span class="fig-num" style="font-size:40px">3,9 <span class="fig-unit">MB</span></span><span style="color:var(--ink2);font-size:16px">por paso, ida y vuelta</span></div>
+      </div>
+    </div>
+    <span style="position:absolute;left:64px;bottom:64px;font-size:14px;color:var(--ink3)">Medido por el túnel de la demo, Mac ↔ Kaggle. En la misma red baja.</span>
+  </section>
+
+</div></div>
+
+<div id="foot"><span id="count">01 / 07</span><span id="timer">0:00 / 1:00</span></div>
+
+<script>
+(() => {
+  const INK = '#F5F5F5', DIM = '#8E8A80', SIG = '#FF6B33', BG = '#000';
+  const C30 = Math.cos(Math.PI / 6), S30 = Math.sin(Math.PI / 6);
+  const MONO = "500 15px 'IBM Plex Mono', ui-monospace, monospace";
+  const MONO_S = "400 13px 'IBM Plex Mono', ui-monospace, monospace";
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  /* ---------- stage scaling ---------- */
+  const stage = document.getElementById('stage');
+  function fit() {
+    const s = Math.min(innerWidth / 1600, innerHeight / 900);
+    stage.style.transform = `scale(${s})`;
+    sizeBg();
+  }
+
+  /* ---------- canvases ---------- */
+  const DPR = Math.min(window.devicePixelRatio || 1, 2) * 1.5;
+  function setup(id) {
+    const c = document.getElementById(id);
+    const w = +c.dataset.w, h = +c.dataset.h;
+    c.width = w * DPR; c.height = h * DPR; c.style.width = w + 'px'; c.style.height = h + 'px';
+    const g = c.getContext('2d'); g.setTransform(DPR, 0, 0, DPR, 0, 0);
+    return { c, g, w, h };
+  }
+
+  /* ---------- isometric primitives ---------- */
+  const P = (x, y, z, s, ox, oy) => [ox + (x - y) * C30 * s, oy + (x + y) * S30 * s - z];
+  function quad(g, z, s, ox, oy) {
+    const a = P(0, 0, z, s, ox, oy), b = P(1, 0, z, s, ox, oy), c = P(1, 1, z, s, ox, oy), d = P(0, 1, z, s, ox, oy);
+    g.beginPath(); g.moveTo(...a); g.lineTo(...b); g.lineTo(...c); g.lineTo(...d); g.closePath();
+  }
+  function face(g, z, s, ox, oy) { quad(g, z, s, ox, oy); g.fillStyle = BG; g.fill(); }
+  function outline(g, z, s, ox, oy, col = INK, a = 1, w = 1) {
+    face(g, z, s, ox, oy); quad(g, z, s, ox, oy);
+    g.globalAlpha = a; g.strokeStyle = col; g.lineWidth = w; g.stroke(); g.globalAlpha = 1;
+  }
+  function slab(g, z, s, ox, oy, col = INK, a = .5, w = .8) {
+    face(g, z, s, ox, oy);
+    const p = P(0, 1, z, s, ox, oy), q = P(1, 1, z, s, ox, oy), r = P(1, 0, z, s, ox, oy);
+    g.beginPath(); g.moveTo(...p); g.lineTo(...q); g.lineTo(...r);
+    g.globalAlpha = a; g.strokeStyle = col; g.lineWidth = w; g.stroke(); g.globalAlpha = 1;
+  }
+  function grid(g, z, s, ox, oy, n, a, w, hf, col = INK) {
+    g.globalAlpha = a; g.strokeStyle = col; g.lineWidth = w;
+    const steps = 36;
+    for (let i = 0; i <= n; i++) {
+      const t = i / n;
+      for (let ax = 0; ax < 2; ax++) {
+        g.beginPath();
+        for (let k = 0; k <= steps; k++) {
+          const u = k / steps, x = ax ? u : t, y = ax ? t : u;
+          const pt = P(x, y, z + (hf ? hf(x, y) : 0), s, ox, oy);
+          k ? g.lineTo(...pt) : g.moveTo(...pt);
+        }
+        g.stroke();
+      }
+    }
+    g.globalAlpha = 1;
+  }
+  function dots(g, z, s, ox, oy, n, r, a, seed = 1, holes = 0, col = INK) {
+    let rnd = seed * 9301 + 49297;
+    g.globalAlpha = a; g.fillStyle = col;
+    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+      rnd = (rnd * 9301 + 49297) % 233280;
+      if (rnd / 233280 < holes) continue;
+      const [x, y] = P((i + .5) / n, (j + .5) / n, z, s, ox, oy);
+      g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
+    }
+    g.globalAlpha = 1;
+  }
+  const loss = (amp, ph) => (x, y) =>
+    amp * (Math.exp(-(((x - .28) ** 2) + ((y - .35 + .04 * Math.sin(ph)) ** 2)) / .012) * 70
+         + Math.exp(-(((x - .62) ** 2) + ((y - .55) ** 2)) / .02) * 46
+         - Math.exp(-(((x - .45) ** 2) + ((y - .62) ** 2)) / .01) * 26);
+  function leader(g, x0, y0, x1, label, sub, col = INK) {
+    g.fillStyle = col; g.beginPath(); g.arc(x0, y0, 2.2, 0, 7); g.fill();
+    g.strokeStyle = DIM; g.lineWidth = .8; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y0); g.stroke();
+    g.font = MONO; g.fillStyle = col; g.fillText(label, x1 + 10, y0 - 3);
+    if (sub) { g.font = MONO_S; g.fillStyle = DIM; g.fillText(sub, x1 + 10, y0 + 16); }
+  }
+  const ease = t => t < 0 ? 0 : t > 1 ? 1 : 1 - Math.pow(1 - t, 3);
+
+  /* ---------- 1 · problem: the stack builds up, then 16 GB runs out ---------- */
+  const fp = setup('figProblem');
+  function drawProblem(t) {
+    const { g, w, h } = fp; g.clearRect(0, 0, w, h);
+    const s = 250, ox = 230, oy = 392, n = 64, gap = 5, fitN = Math.round(64 * 16 / 55.6);
+    const shown = reduce ? n : Math.min(n, Math.floor(t / 0.035));
+    for (let i = 0; i < shown; i++) {
+      const over = i >= fitN;
+      slab(g, i * gap, s, ox, oy, over ? INK : INK, over ? (i % 4 ? .22 : .45) : (i % 4 ? .4 : .8));
+    }
+    const top = shown * gap;
+    outline(g, top, s, ox, oy, INK, 1, 1.1);
+    dots(g, top, s, ox, oy, 16, 1, .8);
+    const rx = P(1, 0, 0, s, ox, oy)[0] + 30, yb = P(1, 0, 0, s, ox, oy)[1];
+    const yf = P(1, 0, Math.min(shown, fitN) * gap, s, ox, oy)[1];
+    g.strokeStyle = SIG; g.lineWidth = 1.6; g.beginPath(); g.moveTo(rx, yb); g.lineTo(rx + 12, yb); g.lineTo(rx + 12, yf); g.lineTo(rx, yf); g.stroke();
+    g.font = MONO; g.fillStyle = SIG; g.fillText('entra en 16 GB', rx + 24, (yb + yf) / 2 - 4);
+    if (shown > fitN) {
+      const yt = P(1, 0, top, s, ox, oy)[1];
+      g.setLineDash([3, 4]); g.strokeStyle = DIM; g.lineWidth = 1;
+      g.beginPath(); g.moveTo(rx, yf - 8); g.lineTo(rx + 12, yf - 8); g.lineTo(rx + 12, yt); g.lineTo(rx, yt); g.stroke(); g.setLineDash([]);
+      g.font = MONO; g.fillStyle = INK; g.fillText('no entra', rx + 24, (yf + yt) / 2 - 4);
+      g.font = MONO_S; g.fillStyle = DIM; g.fillText(`${(55.6 * shown / 64).toFixed(1).replace('.', ',')} GB`, rx + 24, (yf + yt) / 2 + 16);
+    }
+  }
+
+  /* ---------- 2 · solution: one training step, forward then backward, forever ---------- */
+  const fs = setup('figSolution');
+  function drawSolution(t) {
+    const { g, w, h } = fs; g.clearRect(0, 0, w, h);
+    const s = 240, ox = 230, oy = 540, L = 9, gz = 7;
+    const STEP = 4.2; // seconds per illustrated step
+    const step = Math.floor(t / STEP), u = (t % STEP) / STEP;
+    // phases: 0-.30 forward Mac, .30-.42 wire up, .42-.66 forward Kaggle + loss, .66-.76 back Kaggle, .76-.86 wire down, .86-1 back Mac
+    const lit = (from, to, i, n, rev) => { if (u < from || u > to) return 0; const k = (u - from) / (to - from) * n; const j = rev ? n - 1 - i : i; return Math.max(0, 1 - Math.abs(k - j) / 1.6); };
+    const topA = L * gz, gapLo = topA + 10, gapHi = topA + 120, topB = gapHi + L * gz, zl = topB + 110;
+    for (let i = 0; i < L; i++) {
+      const f = lit(0, .30, i, L, false), b = lit(.86, 1, i, L, true);
+      slab(g, i * gz, s, ox, oy, b > f ? SIG : INK, .45 + .55 * Math.max(f, b), .8 + Math.max(f, b));
+    }
+    outline(g, topA, s, ox, oy, INK, 1, 1.1);
+    dots(g, topA, s, ox, oy, 18, 1, .85, 3, .06);
+    for (let i = 0; i < L; i++) {
+      const f = lit(.42, .62, i, L, false), b = lit(.66, .76, i, L, true);
+      slab(g, gapHi + i * gz, s, ox, oy, b > f ? SIG : INK, .45 + .55 * Math.max(f, b), .8 + Math.max(f, b));
+    }
+    outline(g, topB, s, ox, oy, INK, 1, 1.1);
+    grid(g, topB, s, ox, oy, 14, .45, .7);
+    const amp = .35 + .65 * Math.exp(-step / 9);                // illustrated: the loss flattens over steps
+    const pulse = u > .58 && u < .7 ? 1 + .25 * Math.sin((u - .58) / .12 * Math.PI) : 1;
+    grid(g, zl, s, ox, oy, 16, .95, .8, loss(amp * pulse, t * .8));
+
+    // the wire
+    const yLo = P(1, 0, topA + 4, s, ox, oy)[1], yHi = P(1, 0, gapHi - 4, s, ox, oy)[1];
+    const ax = P(1, 0, 0, s, ox, oy)[0] + 22, gx = ax + 16;
+    g.lineWidth = 1.6; g.strokeStyle = INK; g.globalAlpha = .55;
+    g.beginPath(); g.moveTo(ax, yLo); g.lineTo(ax, yHi + 8); g.stroke();
+    g.beginPath(); g.moveTo(ax - 5, yHi + 10); g.lineTo(ax, yHi + 1); g.lineTo(ax + 5, yHi + 10); g.stroke();
+    g.strokeStyle = SIG; g.setLineDash([5, 4]);
+    g.beginPath(); g.moveTo(gx, yHi); g.lineTo(gx, yLo - 8); g.stroke(); g.setLineDash([]);
+    g.beginPath(); g.moveTo(gx - 5, yLo - 10); g.lineTo(gx, yLo - 1); g.lineTo(gx + 5, yLo - 10); g.stroke();
+    g.globalAlpha = 1;
+    if (u > .30 && u < .42) { const k = ease((u - .30) / .12); dot(g, ax, yLo + (yHi - yLo) * k, INK); }
+    if (u > .76 && u < .86) { const k = ease((u - .76) / .10); dot(g, gx, yHi + (yLo - yHi) * k, SIG); }
+
+    const rx = 520, ym = (yLo + yHi) / 2;
+    let e = P(1, 0, zl + 20, s, ox, oy); leader(g, e[0], e[1], rx, 'error', null);
+    e = P(1, 0, topB - 30, s, ox, oy); leader(g, e[0], e[1], rx, 'Kaggle · CUDA', null);
+    leader(g, gx + 8, ym, rx, 'no viajan los pesos', null, SIG);
+    e = P(1, 0, topA - 30, s, ox, oy); leader(g, e[0], e[1], rx, 'Mac · MLX', null);
+
+    g.font = MONO_S; g.fillStyle = DIM;
+    g.fillStyle = '#6A665F'; g.fillText('ilustrativo', w - 120, h - 20);
+  }
+  function dot(g, x, y, col) {
+    const r = g.createRadialGradient(x, y, 0, x, y, 16);
+    r.addColorStop(0, col === SIG ? 'rgba(255,107,51,.55)' : 'rgba(245,245,245,.5)'); r.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = r; g.beginPath(); g.arc(x, y, 16, 0, 7); g.fill();
+    g.fillStyle = col; g.beginPath(); g.arc(x, y, 3.4, 0, 7); g.fill();
+  }
+
+
+  /* ---------- 3 · the room: 60 laptops light up one by one ---------- */
+  const fr = setup('figRoom');
+  const roomGB = document.getElementById('roomGB'), roomN = document.getElementById('roomN'), roomPunch = document.getElementById('roomPunch');
+  function rect(g, x0, y0, x1, y1, z, s, ox, oy) {
+    const a = P(x0, y0, z, s, ox, oy), b = P(x1, y0, z, s, ox, oy), c = P(x1, y1, z, s, ox, oy), d = P(x0, y1, z, s, ox, oy);
+    g.beginPath(); g.moveTo(...a); g.lineTo(...b); g.lineTo(...c); g.lineTo(...d); g.closePath();
+  }
+  function drawRoom(t) {
+    const { g, w, h } = fr; g.clearRect(0, 0, w, h);
+    const s = 430, ox = 380, oy = 210, N = 60, COLS = 10, ROWS = 6;
+    const lit = reduce ? N : Math.min(N, Math.floor(Math.max(0, t - .3) / .055));
+    // floor
+    rect(g, 0, 0, 1, 1, 0, s, ox, oy); g.strokeStyle = INK; g.globalAlpha = .18; g.lineWidth = 1; g.stroke(); g.globalAlpha = 1;
+    // back to front so nearer laptops cover farther ones
+    const order = [...Array(N).keys()].sort((a, b) => ((a % COLS) + Math.floor(a / COLS)) - ((b % COLS) + Math.floor(b / COLS)));
+    for (const i of order) {
+      const c = i % COLS, r = Math.floor(i / COLS);
+      const cw = 1 / COLS, ch = 1 / ROWS, pad = .018;
+      const x0 = c * cw + pad, x1 = (c + 1) * cw - pad, y0 = r * ch + pad * 1.6, y1 = (r + 1) * ch - pad * 1.6;
+      const on = i < lit, fresh = on && i >= lit - 3;
+      const z = on ? 10 : 0;
+      if (on) { // memory slabs under the lid
+        for (let k = 0; k < 3; k++) { rect(g, x0, y0, x1, y1, 2 + k * 3, s, ox, oy); g.fillStyle = BG; g.fill(); g.strokeStyle = INK; g.globalAlpha = .35; g.lineWidth = .7; g.stroke(); g.globalAlpha = 1; }
+      }
+      rect(g, x0, y0, x1, y1, z, s, ox, oy); g.fillStyle = BG; g.fill();
+      g.strokeStyle = fresh ? SIG : INK; g.globalAlpha = on ? 1 : .22; g.lineWidth = on ? 1.1 : .8; g.stroke(); g.globalAlpha = 1;
+      if (on) { const [cx, cy] = P((x0 + x1) / 2, (y0 + y1) / 2, z, s, ox, oy); g.fillStyle = fresh ? SIG : INK; g.globalAlpha = .9; g.beginPath(); g.arc(cx, cy, 1.6, 0, 7); g.fill(); g.globalAlpha = 1; }
+    }
+    roomN.textContent = lit;
+    roomGB.textContent = (lit * 16).toLocaleString('es-AR');
+    roomPunch.style.opacity = lit >= N ? 1 : 0;
+  }
+
+  /* ---------- 3 · extra: three ways to learn, each breathing ---------- */
+  const fe = setup('figExtra');
+  function drawExtra(t) {
+    const { g, w, h } = fe; g.clearRect(0, 0, w, h);
+    const focus = Math.floor(t / 2.4) % 3;
+    const a = i => (i === focus ? 1 : .55);
+    // XGBoost: trees added one after another
+    let s = 150, ox = 245, oy = 210;
+    const trees = 1 + Math.floor((t % 3.6) / 1.2);
+    for (let i = 0; i < 3; i++) {
+      const z = i * 50;
+      outline(g, z, s, ox, oy, INK, (i < trees ? .8 : .25) * a(0), .9);
+      if (i < trees) dots(g, z, s, ox, oy, 7, 1.8, .95 * a(0), i + 1, .5);
+    }
+    // MLP: a wave passes through three layers
+    s = 160; ox = 736; oy = 220;
+    for (let i = 0; i < 3; i++) {
+      const z = i * 60, k = .5 + .5 * Math.sin(t * 2.2 - i * 1.1);
+      outline(g, z, s, ox, oy, INK, (.5 + .5 * k) * a(1), .9);
+      grid(g, z, s, ox, oy, 6, (.3 + .5 * k) * a(1), .7);
+    }
+    // Transformer: the full stack and its loss
+    s = 180; ox = 1227; oy = 250;
+    for (let i = 0; i < 24; i++) slab(g, i * 5, s, ox, oy, INK, (i % 4 ? .35 : .7) * a(2));
+    outline(g, 120, s, ox, oy, INK, a(2), 1);
+    grid(g, 180, s, ox, oy, 12, .9 * a(2), .8, loss(.6, t));
+  }
+
+  /* ---------- background: slow floating specks, AMBP style ---------- */
+  const bg = document.getElementById('bg'), bgg = bg.getContext('2d');
+  let specks = [];
+  function sizeBg() {
+    bg.width = innerWidth; bg.height = innerHeight;
+    specks = Array.from({ length: 26 }, (_, i) => ({
+      x: Math.random() * innerWidth, y: Math.random() * innerHeight,
+      r: 1 + Math.random() * 2.4, v: .05 + Math.random() * .12, a: .05 + Math.random() * .12, p: Math.random() * 6
+    }));
+  }
+  function drawBg(t) {
+    bgg.clearRect(0, 0, bg.width, bg.height);
+    for (const k of specks) {
+      const y = (k.y - t * k.v * 20) % bg.height, yy = y < 0 ? y + bg.height : y;
+      const x = k.x + Math.sin(t * .3 + k.p) * 12;
+      const gr = bgg.createRadialGradient(x, yy, 0, x, yy, k.r * 5);
+      gr.addColorStop(0, `rgba(200,210,255,${k.a})`); gr.addColorStop(1, 'rgba(0,0,0,0)');
+      bgg.fillStyle = gr; bgg.beginPath(); bgg.arc(x, yy, k.r * 5, 0, 7); bgg.fill();
+    }
+  }
+
+
+  /* ---------- intro: the name, built from layer strips ---------- */
+  const NAMES = ['leare', 'split-lora', 'strata', 'tramo', 'lendlayer'];
+  const qs = new URLSearchParams(location.search);
+  let nameIdx = Math.max(0, NAMES.indexOf(qs.get('name')));
+  if (qs.get('name') && NAMES.indexOf(qs.get('name')) < 0) { NAMES.unshift(qs.get('name')); nameIdx = 0; }
+  const wrap = document.getElementById('nameWrap'), tag = document.getElementById('introTag'), lab = document.getElementById('introLabel');
+  const STRIPS = 11;
+  let strips = [], exiting = false;
+  function buildName() {
+    const n = NAMES[nameIdx];
+    document.getElementById('brand').textContent = n;
+    document.querySelectorAll('.pill').forEach(p => p.textContent = n + (p.classList.contains('solid') ? ' pull' : ' share'));
+    document.title = n + ' · pitch';
+    wrap.setAttribute('aria-label', n);
+    wrap.innerHTML = '';
+    strips = [];
+    for (let i = 0; i < STRIPS; i++) {
+      const d = document.createElement('div');
+      d.className = 'strip';
+      d.setAttribute('aria-hidden', 'true');
+      const top = (i / STRIPS) * 100, bot = 100 - ((i + 1) / STRIPS) * 100;
+      d.style.clipPath = `inset(${top}% 0 ${bot - 0.3}% 0)`;
+      d.innerHTML = `<span>${n}</span>`;
+      wrap.appendChild(d); strips.push(d);
+    }
+  }
+  function assemble() {
+    exiting = false;
+    [...strips, lab, tag].forEach(el => el.getAnimations().forEach(a => a.cancel()));
+    if (reduce) { strips.forEach(d => d.style.opacity = 1); return; }
+    strips.forEach((d, i) => {
+      const dx = (i % 2 ? 1 : -1) * (90 + (i * 37) % 70);
+      d.animate([
+        { transform: `translateX(${dx}px)`, opacity: 0, filter: 'blur(8px)' },
+        { transform: 'translateX(0)', opacity: 1, filter: 'blur(0)' }
+      ], { duration: 1000, delay: 200 + i * 70, easing: 'cubic-bezier(.2,.7,.2,1)', fill: 'both' });
+    });
+    [lab, tag].forEach((el, k) => el.animate([{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }],
+      { duration: 700, delay: 1100 + k * 250, easing: 'ease-out', fill: 'both' }));
+  }
+  function dissolve(then) {
+    if (exiting) return; exiting = true;
+    if (reduce) { then(); return; }
+    const mid = (STRIPS - 1) / 2;
+    strips.forEach((d, i) => {
+      d.animate([
+        { transform: 'translate(0,0)', opacity: 1, filter: 'blur(0)' },
+        { transform: `translate(${(i % 2 ? 1 : -1) * 30}px, ${(i - mid) * 34}px)`, opacity: .55, filter: 'blur(1px)', offset: .45 },
+        { transform: `translate(${(i % 2 ? 1 : -1) * 60}px, ${(i - mid) * 70 + 120}px)`, opacity: 0, filter: 'blur(10px)' }
+      ], { duration: 1100, delay: Math.abs(i - mid) * 35, easing: 'cubic-bezier(.5,0,.2,1)', fill: 'both' });
+    });
+    [lab, tag].forEach(el => el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 450, fill: 'both' }));
+    setTimeout(then, 1050);
+  }
+  addEventListener('keydown', e => {
+    if ((e.key === 'n' || e.key === 'N')) { nameIdx = (nameIdx + 1) % NAMES.length; buildName(); if (cur === 0) assemble(); }
+  });
+
+  /* ---------- deck ---------- */
+  const slides = [...document.querySelectorAll('.slide')];
+  const navBtns = [...document.querySelectorAll('#nav button')];
+  const count = document.getElementById('count');
+  let cur = 0, enteredAt = performance.now();
+  function go(i) {
+    i = Math.max(0, Math.min(slides.length - 1, i));
+    if (cur === 0 && i > 0 && slides[0].classList.contains('on') && !exiting) { dissolve(() => go(i)); return; }
+    cur = i;
+    slides.forEach((s, k) => s.classList.toggle('on', k === cur));
+    navBtns.forEach((b, k) => b.classList.toggle('on', k === cur));
+    count.textContent = `${String(cur + 1).padStart(2, '0')} / ${String(slides.length).padStart(2, '0')}`;
+    enteredAt = performance.now();
+    document.querySelectorAll('.bar').forEach(b => b.style.width = '0px');
+    if (cur === 0) assemble();
+    if (cur === 1) requestAnimationFrame(() => requestAnimationFrame(() =>
+      document.querySelectorAll('.bar').forEach(b => b.style.width = b.dataset.w + 'px')));
+    try { history.replaceState(null, '', '#' + (cur + 1)); } catch (e) {}
+  }
+  navBtns.forEach(b => b.addEventListener('click', () => go(+b.dataset.go)));
+  addEventListener('keydown', e => {
+    if (!timerStart && e.key !== 't' && e.key !== 'T' && e.key !== 'f' && e.key !== 'F') startTimer();
+    if (['ArrowRight', 'PageDown', ' ', 'Enter'].includes(e.key)) { e.preventDefault(); go(cur + 1); }
+    else if (['ArrowLeft', 'PageUp', 'Backspace'].includes(e.key)) { e.preventDefault(); go(cur - 1); }
+    else if (e.key === 'Home') go(0);
+    else if (e.key === 'End') go(slides.length - 1);
+    else if (e.key === 't' || e.key === 'T') { timerStart = 0; startTimer(); }
+    else if (e.key === 'f' || e.key === 'F') { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.(); }
+  });
+  document.getElementById('viewport').addEventListener('click', e => { if (!timerStart) startTimer(); if (!e.target.closest('button,a')) go(cur + (e.clientX > innerWidth / 2 ? 1 : -1)); });
+
+  /* ---------- pitch timer: 60 s ---------- */
+  const timer = document.getElementById('timer');
+  let timerStart = 0;
+  function startTimer() { timerStart = performance.now(); document.getElementById('hint').style.opacity = 0; }
+  function drawTimer(now) {
+    if (!timerStart) { timer.textContent = '0:00 / 1:00'; timer.className = ''; return; }
+    const sec = Math.floor((now - timerStart) / 1000);
+    timer.textContent = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')} / 1:00`;
+    timer.className = sec >= 60 ? 'over' : 'run';
+  }
+
+  function frame(now) {
+    const t = (now - enteredAt) / 1000, tg = now / 1000;
+    if (!reduce) drawBg(tg);
+    if (cur === 1) drawProblem(t);
+    if (cur === 2) drawSolution(reduce ? 1.4 : t);
+    if (cur === 3) drawRoom(t);
+    if (cur === 4) drawExtra(reduce ? 0 : t);
+    drawTimer(now);
+    requestAnimationFrame(frame);
+  }
+
+  addEventListener('resize', fit);
+  fit();
+  buildName();
+  const start = parseInt((location.hash || '#1').slice(1), 10);
+  go(isNaN(start) ? 0 : start - 1);
+  timerStart = 0;
+  document.fonts?.ready.then(() => requestAnimationFrame(frame)) ?? requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
