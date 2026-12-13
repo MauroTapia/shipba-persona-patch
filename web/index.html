@@ -44,6 +44,15 @@
   #introTag{top:590px;font-size:28px;line-height:1.3;color:var(--ink2)}
   #introLabel{top:250px}
   .namefloor{left:450px;top:560px;width:700px;height:120px}
+  /* probalo */
+  .step{display:flex;flex-direction:column;gap:14px}
+  .step .n{font:500 13px var(--mono);color:var(--ink3)}
+  .step h3{margin:0;font-size:26px;line-height:1.15;font-weight:600;letter-spacing:-0.015em}
+  .step p{margin:0;font-size:16px;line-height:1.45;color:var(--ink2)}
+  .cmd{position:relative;display:block;background:#0B0B0C;border-radius:10px;padding:12px 84px 12px 16px;font:400 14px/1.6 var(--mono);color:var(--ink);white-space:pre-wrap;word-break:break-all;box-shadow:inset 0 0 0 1px #232325}
+  .cmd .c{color:var(--ink4)}
+  .copy{position:absolute;right:8px;top:8px;font:500 11px var(--mono);color:var(--ink3);background:#18181a;border:0;border-radius:6px;padding:5px 8px;cursor:pointer}
+  .copy:hover{color:var(--ink)}
   /* light & depth */
   body{background:radial-gradient(120% 80% at 50% -10%, #15161b 0%, #07070a 45%, #000 75%)}
   #viewport::after{content:"";position:fixed;inset:0;pointer-events:none;background:radial-gradient(130% 100% at 50% 45%, transparent 55%, rgba(0,0,0,.65) 100%)}
@@ -82,8 +91,9 @@
   <button data-go="2">Solución</button>
   <button data-go="3">Esta sala</button>
   <button data-go="4">Extra</button>
+  <button data-go="5">Probalo</button>
   <span class="sep"></span>
-  <button data-go="5">Respaldo</button>
+  <button data-go="6">Respaldo</button>
 </nav>
 <div id="hint">← → para pasar · N cambia el nombre · T reinicia el reloj · F pantalla completa</div>
 
@@ -160,7 +170,39 @@
     </div>
   </section>
 
-  <!-- 5 · RESPALDO -->
+  <!-- 5 · PROBALO -->
+  <section class="slide" data-name="probalo">
+    <div class="glow" style="left:400px;top:200px;width:800px;height:800px"></div>
+    <div style="position:absolute;left:64px;right:64px;top:120px;display:flex;flex-direction:column;gap:36px">
+      <div style="display:flex;align-items:baseline;justify-content:space-between;gap:24px">
+        <h1 style="font-size:64px">Probalo en tu máquina.</h1>
+        <span class="mono" style="font-size:13px;color:var(--ink3)">Mac con Apple Silicon · Linux con GPU: pip install "split-lora[cuda] @ git+…"</span>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:24px">
+        <div class="card step"><span class="n">1 · instalar</span><h3>Una vez, en cada Mac</h3>
+          <code class="cmd">brew install uv<button class="copy" type="button" data-copy="brew install uv">copiar</button></code>
+          <code class="cmd">uv tool install --python 3.12 "split-lora[mlx] @ git+https://github.com/MauroTapia/shipba-persona-patch@main"<button class="copy" type="button" data-copy="uv tool install --python 3.12 &quot;split-lora[mlx] @ git+https://github.com/MauroTapia/shipba-persona-patch@main&quot;">copiar</button></code>
+        </div>
+        <div class="card step"><span class="n">2 · unirse al pool</span><h3>Todos con el mismo token</h3>
+          <p>La primera máquina lo genera. Las demás lo usan:</p>
+          <code class="cmd">ayni setup<button class="copy" type="button" data-copy="ayni setup">copiar</button></code>
+          <code class="cmd">ayni setup --token &lt;el-token&gt;<button class="copy" type="button" data-copy="ayni setup --token &amp;lt;el-token&amp;gt;">copiar</button></code>
+        </div>
+        <div class="card step"><span class="n">3 · dar</span><h3>Ofrecé tu memoria</h3>
+          <p>Queda esperando pedidos. Cada uno lo aceptás vos con Enter, y lo devolvés cuando quieras.</p>
+          <code class="cmd">ayni share<button class="copy" type="button" data-copy="ayni share">copiar</button></code>
+        </div>
+        <div class="card step"><span class="n">4 · pedir</span><h3>Entrená entre todos</h3>
+          <p>Cargá el pool una vez y entrená. Sin modelo, <span class="mono" style="font-size:13px">ayni run</span> es una prueba de segundos.</p>
+          <code class="cmd">ayni nodes mauro-mac.local smoke-mac.local<button class="copy" type="button" data-copy="ayni nodes mauro-mac.local smoke-mac.local">copiar</button></code>
+          <code class="cmd">ayni run 4b<button class="copy" type="button" data-copy="ayni run 4b">copiar</button></code>
+        </div>
+      </div>
+      <span style="font-size:14px;color:var(--ink3)">Misma red Wi-Fi, o <span class="mono" style="font-size:13px">ayni share --tunnel</span> desde cualquier lado. Ayuda: <span class="mono" style="font-size:13px">ayni --help</span></span>
+    </div>
+  </section>
+
+  <!-- 6 · RESPALDO -->
   <section class="slide" data-name="respaldo">
     <div style="position:absolute;left:64px;right:64px;top:150px;display:flex;flex-direction:column;gap:56px">
       <h1 style="font-size:64px">Un 27B, entre una MacBook Air y Kaggle.</h1>
@@ -195,7 +237,7 @@
 
 </div></div>
 
-<div id="foot"><span id="count">01 / 07</span><span id="timer">0:00 / 1:00</span></div>
+<div id="foot"><span id="count">01 / 08</span><span id="timer">0:00 / 1:00</span></div>
 
 <script>
 (() => {
@@ -503,6 +545,16 @@
     if ((e.key === 'n' || e.key === 'N')) { nameIdx = (nameIdx + 1) % NAMES.length; buildName(); if (cur === 0) assemble(); }
   });
 
+
+  /* ---------- copy buttons on the setup slide ---------- */
+  document.querySelectorAll('.copy').forEach(b => b.addEventListener('click', async e => {
+    e.stopPropagation();
+    const txt = b.dataset.copy.replace(/&lt;/g, '<').replace(/&gt;/g, '>');
+    try { await navigator.clipboard.writeText(txt); b.textContent = 'copiado'; }
+    catch (err) { const r = document.createRange(); r.selectNodeContents(b.parentNode.firstChild.parentNode); getSelection().removeAllRanges(); getSelection().addRange(r); b.textContent = 'seleccionado'; }
+    setTimeout(() => b.textContent = 'copiar', 1400);
+  }));
+
   /* ---------- deck ---------- */
   const slides = [...document.querySelectorAll('.slide')];
   const navBtns = [...document.querySelectorAll('#nav button')];
@@ -532,7 +584,7 @@
     else if (e.key === 't' || e.key === 'T') { timerStart = 0; startTimer(); }
     else if (e.key === 'f' || e.key === 'F') { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.(); }
   });
-  document.getElementById('viewport').addEventListener('click', e => { if (!timerStart) startTimer(); if (!e.target.closest('button,a')) go(cur + (e.clientX > innerWidth / 2 ? 1 : -1)); });
+  document.getElementById('viewport').addEventListener('click', e => { if (!timerStart) startTimer(); if (!e.target.closest('button,a,.cmd')) go(cur + (e.clientX > innerWidth / 2 ? 1 : -1)); });
 
   /* ---------- pitch timer: 60 s ---------- */
   const timer = document.getElementById('timer');
