@@ -24,6 +24,7 @@ Second brain y repo del proyecto para la hackatón **ShipBA** (domingo 13/12/202
 | `docs/theory/` | Explainers HTML autocontenidos. Plantilla en `_template.html`. |
 | `docs/` | RFCs de ejecución. Option A: `docs/rfc-01-gdb-llm-weight-patcher.md`. |
 | `spikes/option-a-gdb-patcher/` | Spike del breakpoint y del parche de rango 1. Corre sin GPU en `--mode synthetic`. |
+| `spikes/option-c-split-lora/` | Option C: LoRA partido por capas entre máquinas de 16 GB. RFC en `docs/rfc-03-split-layer-lora-sharding.md`. Corre en CPU. |
 | `core/ evals/ infra/ cli/ web/` | Código (vacío hasta confirmar el reglamento sobre código previo). |
 
 ## Reglas del second brain

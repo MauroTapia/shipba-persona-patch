@@ -1,0 +1,10 @@
+# Linux / CI / Kaggle: CPU or CUDA torch
+#   pip install torch --index-url https://download.pytorch.org/whl/cpu   (CPU-only box)
+numpy>=1.26
+torch>=2.2
+# HF splitter (hf_split.py, --backend hf, train_single.py). Tests pass on 5.27.1.
+transformers>=4.48
+safetensors>=0.4
+huggingface_hub>=0.24
+# Apple Silicon only, for stage0_mlx.py:
+#   pip install mlx
