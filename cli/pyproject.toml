@@ -1,0 +1,16 @@
+[project]
+name = "splitlora"
+version = "0.1.0"
+description = "Join your machines into one cluster and fine-tune models that don't fit on any single one."
+requires-python = ">=3.10"
+dependencies = ["typer>=0.12", "rich>=13", "websockets>=12"]
+
+[project.scripts]
+splitlora = "splitlora.main:app"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["splitlora*"]
