@@ -1184,7 +1184,7 @@ ayni · entrená un modelo entre varias máquinas que se prestan memoria
     ayni share                 esta máquina queda esperando pedidos; los aceptás con la tecla a
 
   Pedir y entrenar
-    ayni nodes <máquina> ...   carga el pool una vez (nombre.local, IP o URL); después alcanza con: ayni nodes
+    ayni nodes                 el grupo: cada máquina con `ayni share` aparece sola (o a mano: ayni nodes <máquina>)
     ayni run                   prueba de segundos con el modelo de juguete, sin descargar nada
     ayni run 4b                entrena Qwen3.5-4B entre todas las máquinas del pool
     ayni run 27b               entrena Qwen3.8-27B (también: 2b)
