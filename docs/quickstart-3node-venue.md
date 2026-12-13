@@ -53,7 +53,7 @@ split-lora share
 split-lora pull mauro-mac.local --toy --steps 10 --prompt hola
 ```
 
-**Habilitar:** en la terminal de `share` aparece `Smoke pide 8 GiB … ¿Aceptar?` (y la notificación de macOS). Enter acepta, un número limita los GiB, `n` rechaza. `pull` avisa a quién está esperando. Por default cada máquina ofrece la mitad de su memoria (`--mem` o `setup --mem` lo cambian). Probado con el toy en una sola Mac; entre dos Macs y con el 27B todavía no.
+**Habilitar:** en la terminal de `share` aparece `Smoke pide 8 GiB … ¿Aceptar?` (y la notificación de macOS). `s` acepta, un número limita los GiB, `n` rechaza. Enter solo, o cualquier otra cosa, vuelve a preguntar: nunca acepta por default, y lo que se tipeó antes de la pregunta se descarta. La pregunta muestra modelo, capas, cuánto baja a disco y el pico estimado. `pull` avisa a quién está esperando. Por default cada máquina ofrece la mitad de su memoria (`--mem` o `setup --mem` lo cambian). Probado con el toy en una sola Mac; entre dos Macs y con el 27B todavía no.
 
 ## Flujo nuevo: agent + pull (recomendado)
 
@@ -84,7 +84,7 @@ Qué pasa:
 2. Manda el pedido; en la Mac de Mauro salta la notificación y el Gadget muestra **INCOMING PULL REQUEST**. Mauro mueve el slider (memoria a donar) y toca **Aceptar** (o **Rechazar**). Kaggle acepta solo.
 3. `pull` re-planifica con la memoria **concedida**, le asigna el tramo a cada peer (el último primero), y cada uno usa su slice de `--model-cache` si coinciden las capas o baja **solo** ese tramo. El Gadget muestra **FETCHING SLICE** con barra de progreso y después **SERVING STAGE n** / **TRAINING**.
 4. Entrena desde Stage 0 con tabla en vivo (loss, fwd/red/bwd ms) y genera con el prompt **sobre el mismo corte**.
-5. Mauro puede tocar **Soltar memoria (Revocar)** en cualquier momento: se desmonta el tramo y se libera la memoria. `--release-after` libera todo al final.
+5. Mauro puede tocar **Soltar memoria (Revocar)** en cualquier momento: se desmonta el tramo y se libera la memoria. `pull` libera todo al final, y también si se corta con Ctrl-C o falla (`--keep-leases` deja los tramos montados). Un lease sin actividad del que lo pidió vence solo a los 10 minutos (`share --lease-ttl`).
 
 `--cuts 21,42` fuerza el corte de la tabla de abajo para reusar los tramos ya bajados con `fetch` (en `~/models`). Sin `--cuts`, el planner elige el corte según la memoria; `split-lora plan` muestra cuánto baja y el pico estimado de cada nodo antes de pedir nada.
 

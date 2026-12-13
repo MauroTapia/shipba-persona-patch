@@ -191,7 +191,7 @@ def test_agent_lifecycle_approve_commit_revoke(agents):
     assert http("GET", u + "/agent/info")[1]["state"] == "idle" and ag.node is None
     assert http("GET", u + "/health")[0] == 503
     # a new lease is accepted after revoke
-    assert http("POST", u + "/lease/request", {"lease_id": "L2", "requested_mem_gb": 99})[1]["status"] == "pending"
+    assert http("POST", u + "/lease/request", {"lease_id": "L2", "requested_mem_gb": 99, "model": "toy", "toy": True})[1]["status"] == "pending"
     code, st = http("POST", u + "/local/approve", {"lease_id": "L2", "granted_mem_gb": 99}, token=None)
     assert st["granted_mem_gb"] == 8.0  # clamped to --max-mem
 
@@ -207,8 +207,8 @@ def test_agent_reject_conflict_auth_and_ui(agents):
         assert http("POST", u + "/step", {"x": 1}, token=tok)[0] == 401
     assert ag.lease is None
     # reject path
-    assert http("POST", u + "/lease/request", {"lease_id": "R1", "requested_mem_gb": 4})[0] == 200
-    code, st = http("POST", u + "/lease/request", {"lease_id": "R2", "requested_mem_gb": 4})
+    assert http("POST", u + "/lease/request", {"lease_id": "R1", "requested_mem_gb": 4, "model": "toy", "toy": True})[0] == 200
+    code, st = http("POST", u + "/lease/request", {"lease_id": "R2", "requested_mem_gb": 4, "model": "toy", "toy": True})
     assert code == 409 and "busy" in st["detail"]  # second concurrent lease
     code, st = http("POST", u + "/local/reject", {"lease_id": "R1", "reason": "estoy usando la Mac"}, token=None)
     assert code == 200 and st["status"] == "rejected"
@@ -299,3 +299,79 @@ def test_e2e_pull_reject_releases_others(agents):
     th.join(10)
     assert http("GET", ok.url() + "/agent/info")[1]["state"] == "idle"  # its approved lease was released
     assert ok.lease["status"] == "released"
+
+
+# --------------------------------------------------------------------------- consent and lease hygiene
+def test_terminal_approval_never_defaults_to_yes():
+    from split_lora.cli import parse_approval
+
+    assert parse_approval("", 8.0) is None  # a stray Enter asks again, it does not give memory
+    for junk in ("x", "nop", "cancelar", "-3", "0", "8 manzanas"):
+        assert parse_approval(junk, 8.0) is None, junk
+    assert parse_approval("n", 8.0) is False and parse_approval("NO", 8.0) is False
+    assert parse_approval("s", 8.0) == 8.0 and parse_approval("Sí", 8.0) == 8.0
+    assert parse_approval("4", 8.0) == 4.0 and parse_approval("2,5 GiB", 8.0) == 2.5 and parse_approval("6gb", 8.0) == 6.0
+
+
+def test_commit_cannot_swap_the_approved_model_and_paths_are_refused(agents, tmp_path):
+    ag = agents("consent", max_mem=8.0, auto_approve=True)
+    u = ag.url()
+    # a network-supplied model must not point the agent at a local directory
+    for path in (str(tmp_path), "~/models", "../secret", "./x"):
+        code, st = http("POST", u + "/lease/request", {"lease_id": "P" + str(len(path)), "model": path})
+        assert code == 400 and "local path" in st["detail"], path
+    assert http("POST", u + "/lease/request", {"lease_id": "C1", "model": "toy", "toy": True})[1]["status"] == "approved"
+    code, st = http("POST", u + "/lease/commit", {"lease_id": "C1", "stage": 1, "layers": "3:6", "last": True, "toy": False, "model": "qwen3.8-27b"})
+    assert code == 409 and "approved lease is for 'toy'" in st["detail"]
+    assert ag.lease["status"] == "approved" and ag.node is None  # nothing was loaded
+
+
+def test_remote_release_needs_the_lease_id_and_info_hides_it(agents):
+    ag = agents("owner", max_mem=8.0, auto_approve=True)
+    u = ag.url()
+    http("POST", u + "/lease/request", {"lease_id": "secret-lease-1", "model": "toy", "toy": True})
+    info = http("GET", u + "/agent/info")[1]
+    assert info["lease"]["status"] == "approved" and "lease_id" not in info["lease"]
+    assert http("POST", u + "/lease/release", {"lease_id": None})[0] == 400  # another token holder cannot drop it blindly
+    assert http("POST", u + "/lease/release", {"lease_id": "guess"})[0] == 404
+    assert ag.lease["status"] == "approved"
+    assert http("GET", u + "/local/state", token=None)[1]["info"]["lease"]["lease_id"] == "secret-lease-1"  # the local Gadget still sees it
+    assert http("POST", u + "/lease/release", {"lease_id": "secret-lease-1"})[1]["status"] == "released"
+
+
+def test_untouched_lease_expires_and_frees_the_slice(agents):
+    ag = agents("ttl", max_mem=8.0, auto_approve=True, lease_ttl_s=0.5)
+    u = ag.url()
+    http("POST", u + "/lease/request", {"lease_id": "T1", "model": "toy", "toy": True})
+    http("POST", u + "/lease/commit", {"lease_id": "T1", "stage": 1, "layers": "3:6", "last": True, "toy": True})
+    wait_for(lambda: ag.lease["status"] == "ready")
+    assert ag.node is not None
+    # nobody polls or trains: the reaper gives the memory back
+    wait_for(lambda: ag.lease["status"] == "expired", timeout=10)
+    assert ag.node is None and http("GET", u + "/agent/info")[1]["state"] == "idle"
+    assert http("GET", u + "/health")[0] == 503
+    # polling the lease keeps it alive
+    ag.lease_ttl_s = 0.6
+    http("POST", u + "/lease/request", {"lease_id": "T2", "model": "toy", "toy": True})
+    t0 = time.time()
+    while time.time() - t0 < 1.5:
+        http("GET", u + "/lease/status?lease_id=T2")
+        time.sleep(0.1)
+    assert ag.lease["status"] == "approved"
+
+
+def test_pull_releases_leases_by_default_and_on_ctrl_c(agents, monkeypatch):
+    ok = agents("default-release", max_mem=8.0, auto_approve=True)
+    res = run_pull([ok.url()], TOKEN, my_mem=8.0, toy=True, steps=1, approve_timeout=30, ready_timeout=30, poll_interval=0.05, ui=UI(plain=True))
+    assert res["released"] and ok.lease["status"] == "released" and ok.node is None
+
+    from split_lora import pull as pullmod
+
+    def boom(*a, **k):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(pullmod, "_run_stage0", boom)
+    with pytest.raises(KeyboardInterrupt):
+        run_pull([ok.url()], TOKEN, my_mem=8.0, toy=True, steps=1, approve_timeout=30, ready_timeout=30, poll_interval=0.05,
+                 release_after=False, ui=UI(plain=True))
+    assert ok.lease["status"] == "released" and ok.node is None  # even with keep-leases, an aborted job gives memory back

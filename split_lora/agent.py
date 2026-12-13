@@ -44,6 +44,7 @@ STATES = ("idle", "pending_approval", "approved", "fetching", "ready", "training
 ACTIVE = ("pending", "approved", "fetching", "ready")
 MIN_GRANT_GB = 1.0
 TRAINING_WINDOW_S = 3.0  # "training" while stage requests arrived within this window
+DEFAULT_LEASE_TTL_S = 600.0  # an active lease nobody touches (status poll, commit, stage request) for this long expires
 LOOPBACK = {"127.0.0.1", "::1", "::ffff:127.0.0.1"}
 LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
 PROXY_HEADERS = ("X-Forwarded-For", "X-Forwarded-Host", "X-Real-IP", "Forwarded", "Cf-Connecting-Ip", "Cf-Ray")
@@ -115,6 +116,11 @@ def free_accelerator_memory() -> None:
             pass
 
 
+def _looks_like_path(model: str) -> bool:
+    """A model name from the network that would make the agent read a local directory."""
+    return model.startswith(("/", "~", ".", "\\")) or "\\" in model or ".." in model.split("/") or os.path.isdir(os.path.expanduser(model))
+
+
 def _parse_layers(v: Any) -> tuple[int, int]:
     if isinstance(v, str):
         a, b = (int(x) for x in v.split(":"))
@@ -144,6 +150,7 @@ class ResourceAgent:
         notify_fn=notify,
         timeout: float = 900.0,
         retries: int = 4,
+        lease_ttl_s: float = DEFAULT_LEASE_TTL_S,
     ):
         if not token:
             raise ValueError("a non-empty --token (or SPLIT_LORA_TOKEN) is required")
@@ -157,6 +164,8 @@ class ResourceAgent:
         self.hw_mem_gb = hw_mem_gb if hw_mem_gb is not None else detect_hw_mem_gb(backend)
         self.notify_fn = notify_fn
         self.timeout, self.retries = timeout, retries
+        self.lease_ttl_s = float(lease_ttl_s)
+        self.lease_seen = 0.0  # last time the requester touched the lease
         self.lock = threading.RLock()
         self.state = "idle"
         self.lease: dict | None = None
@@ -180,9 +189,33 @@ class ResourceAgent:
     def start(self) -> "ResourceAgent":
         self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
         self.thread.start()
+        self._reaper_stop = threading.Event()
+        threading.Thread(target=self._reaper, daemon=True, name="split-lora-lease-reaper").start()
         return self
 
+    def _reaper(self) -> None:
+        while not self._reaper_stop.wait(min(5.0, max(0.05, self.lease_ttl_s / 4))):
+            self.expire_stale()
+
+    def expire_stale(self, now: float | None = None) -> bool:
+        """Release an active lease the requester stopped touching (coordinator crashed, Ctrl-C, forgot to release)."""
+        with self.lock:
+            if not self._active() or self.lease_ttl_s <= 0:
+                return False
+            if (now or time.time()) - self.lease_seen <= self.lease_ttl_s:
+                return False
+            self.lease.update(status="expired", reason=f"no activity from {self.lease.get('requester')} for {self.lease_ttl_s:.0f}s")
+            self._event("expired", reason=self.lease["reason"])
+            self._unmount()
+            self.state = "idle"
+            return True
+
+    def _touch(self) -> None:
+        self.lease_seen = time.time()
+
     def stop(self) -> None:
+        if getattr(self, "_reaper_stop", None) is not None:
+            self._reaper_stop.set()
         self._unmount()
         self.httpd.shutdown()
         self.httpd.server_close()
@@ -198,18 +231,24 @@ class ResourceAgent:
                 return "training"
             return self.state
 
-    def info(self) -> dict:
+    def info(self, redact: bool = True) -> dict:
+        """``redact``: hide the lease id. It is the requester's capability to commit/release, so
+        remote callers (``/agent/info``) never see it; the local Gadget does."""
         with self.lock:
+            lease = dict(self.lease) if self.lease else None
+            if lease and redact:
+                lease.pop("lease_id", None)
             return {
                 "name": self.name,
                 "backend": self.backend,
                 "hw_mem_gb": self.hw_mem_gb,
                 "max_mem_gb": self.max_mem_gb,
                 "state": self.current_state(),
-                "lease": dict(self.lease) if self.lease else None,
+                "lease": lease,
                 "steps_served": self.steps_served,
                 "version": __version__,
                 "auto_approve": self.auto_approve,
+                "lease_ttl_s": self.lease_ttl_s,
                 "uptime_s": round(time.time() - self.t0, 1),
             }
 
@@ -221,7 +260,9 @@ class ResourceAgent:
                     raise LeaseError(404, f"unknown lease {lease_id!r}")
                 return {"lease_id": None, "status": "none", "granted_mem_gb": None, "assigned_layers": None, "stage": None, "fetch_progress": 0.0, "ready": False, "error": None}
             if lease_id and lease_id != ls["lease_id"]:
-                raise LeaseError(404, f"unknown lease {lease_id!r} (current: {ls['lease_id']})")
+                raise LeaseError(404, f"unknown lease {lease_id!r}")
+            if lease_id:
+                self._touch()  # the requester polling its own lease keeps it alive
             return {
                 "lease_id": ls["lease_id"],
                 "status": ls["status"],
@@ -237,7 +278,7 @@ class ResourceAgent:
             }
 
     def local_state(self) -> dict:
-        info = self.info()
+        info = self.info(redact=False)
         return {"info": info, "lease": self.lease_status(), "events": self.events[-8:], "min_grant_gb": min(MIN_GRANT_GB, self.max_mem_gb)}
 
     # ---- lease transitions ---------------------------------------------
@@ -254,14 +295,27 @@ class ResourceAgent:
                     return self.lease_status(lease_id)  # idempotent retry
                 raise LeaseError(409, f"busy: lease {self.lease['lease_id']} from {self.lease.get('requester')} is {self.lease['status']}")
             requested = float(obj.get("requested_mem_gb") or self.max_mem_gb)
+            toy_mode = bool(obj.get("toy", False))
+            model = str(obj.get("model") or ("toy" if toy_mode else "")).strip()
+            if not model:
+                raise LeaseError(400, "model is required (a preset like qwen3.8-27b or a Hugging Face repo)")
+            if _looks_like_path(model):
+                raise LeaseError(400, f"model {model!r} looks like a local path; peers only load presets or Hugging Face repos (local slices come from their own --model-cache)")
+
+            def num(k: str) -> float | None:
+                v = obj.get(k)
+                return None if v is None else float(v)
+
             self.lease = {
                 "lease_id": lease_id,
                 "requester": str(obj.get("requester") or "?"),
-                "model": str(obj.get("model") or "?"),
+                "model": model,
                 "requested_mem_gb": requested,
                 "proposed_layers": obj.get("proposed_layers"),
+                "est_download_gb": num("est_download_gb"),
+                "est_peak_gb": num("est_peak_gb"),
                 "job_type": str(obj.get("job_type") or "train+infer"),
-                "toy": bool(obj.get("toy", False)),
+                "toy": toy_mode,
                 "status": "pending",
                 "granted_mem_gb": None,
                 "assigned_layers": None,
@@ -270,6 +324,7 @@ class ResourceAgent:
                 "error": None,
                 "t_request": time.time(),
             }
+            self._touch()
             self.state = "pending_approval"
             requester, model = self.lease["requester"], self.lease["model"]
             self._event("pull request", requester=requester, requested_mem_gb=requested)
@@ -327,13 +382,19 @@ class ResourceAgent:
             next_url = obj.get("next_url") or None
             if last == bool(next_url):
                 raise LeaseError(400, "exactly one of last=true or next_url is required")
+            # The human approved a model and a job, not a blank cheque: the commit cannot swap them.
+            model = str(obj.get("model") or self.lease["model"])
+            toy_mode = bool(obj.get("toy", self.lease["toy"]))
+            if model != self.lease["model"] or toy_mode != self.lease["toy"]:
+                raise LeaseError(409, f"commit asks for model {model!r} (toy={toy_mode}) but the approved lease is for {self.lease['model']!r} (toy={self.lease['toy']})")
             job = {
                 "stage": stage, "layers": (a, b), "next_url": next_url, "last": last, "wire": obj.get("wire") or "fp32",
-                "model": obj.get("model") or self.lease["model"], "toy": bool(obj.get("toy", self.lease["toy"])),
+                "model": model, "toy": toy_mode,
                 "toy_n_layers": int(obj.get("toy_n_layers") or 6), "toy_seed": int(obj.get("toy_seed") or 1234),
                 "lr": obj.get("lr"), "lora_r": obj.get("lora_r"), "lora_alpha": obj.get("lora_alpha"),
             }
             self.lease.update(status="fetching", stage=stage, assigned_layers=[a, b], fetch_progress=0.0, est_peak_gb=obj.get("est_peak_gb"), next_url=next_url, last=last)
+            self._touch()
             self.state = "fetching"
             self._event("commit", stage=stage, layers=f"{a}:{b}")
         threading.Thread(target=self._load, args=(lease_id, job), daemon=True, name="split-lora-load").start()
@@ -400,10 +461,9 @@ class ResourceAgent:
         return repo or model
 
     def _resolve_slice(self, lease_id: str, model: str, a: int, b: int) -> Path:
-        """Local dir as-is; a matching fetched slice in --model-cache; else fetch only layers a:b (HTTP Range)."""
-        p = Path(model).expanduser()
-        if p.is_dir():
-            return p
+        """A matching fetched slice in --model-cache; else fetch only layers a:b (HTTP Range).
+
+        ``model`` comes from the network, so it is never treated as a local path (``request`` refuses those)."""
         repo = self._repo_for(model)
         if self.model_cache is not None and self.model_cache.is_dir():
             for cand in [self.model_cache, *sorted(x for x in self.model_cache.iterdir() if x.is_dir())]:
@@ -440,8 +500,12 @@ class ResourceAgent:
         del node
         free_accelerator_memory()
 
-    def release(self, lease_id: str | None, how: str = "released") -> dict:
+    def release(self, lease_id: str | None, how: str = "released", require_id: bool = False) -> dict:
+        """``require_id``: remote callers must name the lease (only its requester knows the id);
+        the local Gadget may revoke whatever is current."""
         with self.lock:
+            if require_id and not lease_id:
+                raise LeaseError(400, "lease_id is required")
             if self.lease is None or (lease_id and self.lease["lease_id"] != lease_id):
                 raise LeaseError(404, f"unknown lease {lease_id!r}")
             if self.lease["status"] in ACTIVE or self.lease["status"] == "error":
@@ -459,6 +523,7 @@ class ResourceAgent:
     def count_stage(self, path: str) -> None:
         with self.lock:
             self.last_stage_t = time.time()
+            self._touch()  # training traffic keeps the lease alive
             if path in ("/step", "/forward"):
                 self.steps_served += 1
 
@@ -576,7 +641,7 @@ class ResourceAgent:
                 if path == "/lease/commit":
                     return self._guard(agent.commit, obj)
                 if path == "/lease/release":
-                    return self._guard(agent.release, obj.get("lease_id"), "released")
+                    return self._guard(agent.release, obj.get("lease_id"), "released", True)
                 self._json(404, {"error": "not_found"})
 
         return H

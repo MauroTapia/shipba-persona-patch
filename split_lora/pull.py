@@ -97,7 +97,7 @@ def _poll(peers: list[Peer], done, timeout: float, ui: UI, render, interval: flo
                 p.status, p.granted, p.progress = s["status"], s.get("granted_mem_gb"), float(s.get("fetch_progress") or 0)
                 p.error = s.get("error") or s.get("reason")
             lv.update(render())
-            bad = [p for p in peers if p.status in ("rejected", "error", "revoked", "released", "none")]
+            bad = [p for p in peers if p.status in ("rejected", "error", "revoked", "released", "expired", "none")]
             if bad:
                 p = bad[0]
                 raise PullError(f"{p.name} ({p.url}): lease {p.status}" + (f" — {p.error}" if p.error else ""))
@@ -138,7 +138,7 @@ def run_pull(
     approve_timeout: float = 300.0,
     ready_timeout: float = 3600.0,
     save_adapters: str | None = None,
-    release_after: bool = False,
+    release_after: bool = True,
     cuts: list[int] | None = None,
     toy_n_layers: int = 6,
     toy_seed: int = 1234,
@@ -147,7 +147,10 @@ def run_pull(
     http_timeout: float = 900.0,
     ui: UI | None = None,
 ) -> dict:
-    """Run the whole resource-pull flow from stage 0. Returns plans, losses, generation and lease ids."""
+    """Run the whole resource-pull flow from stage 0. Returns plans, losses, generation and lease ids.
+
+    Leases are released on any exit (error, Ctrl-C, or the end of the job) unless ``release_after=False``;
+    even then each agent expires an untouched lease after its ``--lease-ttl``."""
     ui = ui or UI()
     if not peers:
         raise PullError("no --peers given")
@@ -183,11 +186,12 @@ def run_pull(
     job = "train+infer" if (toy or train_data) and prompt else ("train" if (toy or train_data) else "infer")
     try:
         for p, st in zip(ps, proposed.stages[1:]):
-            p.lease_id = uuid.uuid4().hex[:12]
+            p.lease_id = uuid.uuid4().hex  # the requester's capability for commit/release: keep it unguessable
             want = requested_mem if requested_mem is not None else float(p.info.get("max_mem_gb") or st.est_peak_gb)
             s = p.client.post_json("/lease/request", {
                 "lease_id": p.lease_id, "requester": me, "model": spec.name if (toy or planner.preset_for(model)) else model,
                 "requested_mem_gb": want, "proposed_layers": list(st.layers), "job_type": job, "toy": toy,
+                "est_download_gb": round(st.est_download_gb, 2), "est_peak_gb": round(st.est_peak_gb, 2),
             })
             p.status, p.granted = s["status"], s.get("granted_mem_gb")
         waiting = [p.name for p in ps if p.status != "approved"]
@@ -208,26 +212,32 @@ def run_pull(
             p.client.post_json("/lease/commit", body)
             nxt = p.url
         _poll(ps, lambda p: p.status == "ready", ready_timeout, ui, lambda: _peer_table(ui, ps, final, "Resource pull · montando tramos"), poll_interval)
-    except PullError:
-        _release_all(ps)
-        raise
     except (RemoteError, ConnectionError, OSError) as exc:
         _release_all(ps)
         raise PullError(f"pull failed: {exc}") from exc
+    except BaseException:  # PullError, Ctrl-C, anything: never leave a peer holding memory for us
+        _release_all(ps)
+        raise
     result["plan"] = final.to_dict()
     result["leases"] = {p.url: p.lease_id for p in ps}
     _show(ui, plan_table(ui, final, "Cluster listo · corte final (memoria concedida)"))
 
     # 5 · stage 0: train, then generate on the same cut
+    ok = False
     try:
         if toy or train_data or prompt:
             result.update(_run_stage0(ui, final, ps, token, toy, model, my_backend, my_model_dir, train_data, eval_data, steps, lr, batch, seq, max_len, grad_accum,
                                       schedule, warmup, prompt, max_new_tokens, wire, save_adapters, toy_n_layers, toy_seed, http_timeout))
+        ok = True
     finally:
-        if release_after:
+        if release_after or not ok:  # an aborted job always gives the memory back
             _release_all(ps)
             result["released"] = True
             ui.line(f"[dim]Leases liberados en {len(ps)} peers.[/dim]")
+        else:
+            result["released"] = False
+            ttl = min((float(p.info.get("lease_ttl_s") or 0) for p in ps), default=0)
+            ui.line(f"[yellow]Tramos montados en {len(ps)} peers (--keep-leases).[/yellow] Se liberan solos tras {ttl:.0f} s sin uso, o con Revocar en su Gadget.")
     return result
 
 
