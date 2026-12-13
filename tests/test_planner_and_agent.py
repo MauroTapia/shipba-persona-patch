@@ -556,3 +556,33 @@ def test_memory_line_never_raises():
 
     line = memory_line()
     assert line is None or "GiB" in line
+
+
+# --------------------------------------------------------------------------- nodes: who is in the pool
+def test_nodes_lists_the_pool_remembers_it_and_flags_a_dead_peer(tmp_path, monkeypatch, capsys):
+    from split_lora import cli, config
+
+    monkeypatch.setenv("SPLIT_LORA_CONFIG", str(tmp_path / "config.json"))
+    monkeypatch.setenv("SPLIT_LORA_TOKEN", TOKEN)
+    a = ResourceAgent("mauro-mac", 8.0, "mlx", TOKEN, "127.0.0.1", 0, hw_mem_gb=16.0, notify_fn=lambda *x: None).start()
+    b = ResourceAgent("kaggle-smoke", 24.0, "cuda", TOKEN, "127.0.0.1", 0, hw_mem_gb=31.3, notify_fn=lambda *x: None).start()
+    try:
+        cli.main(["nodes", a.url(), b.url(), "--json"])
+        nodes = json.loads(capsys.readouterr().out)["nodes"]
+        assert [n["name"] for n in nodes[1:]] == ["mauro-mac", "kaggle-smoke"] and nodes[0]["url"] is None
+        assert [n["state"] for n in nodes[1:]] == ["idle", "idle"] and all(n["ok"] for n in nodes)
+        assert config.load()["peers"] == [a.url(), b.url()]  # remembered, in chain order
+        cli.main(["nodes", "--plain"])  # no arguments: the saved list
+        out = capsys.readouterr().out
+        assert "3 de 3 conectados" in out and "mauro-mac" in out and "kaggle-smoke" in out
+    finally:
+        b.stop()
+    try:
+        with pytest.raises(SystemExit):
+            cli.main(["nodes", "--json"])
+        nodes = json.loads(capsys.readouterr().out)["nodes"]
+        assert [n["ok"] for n in nodes] == [True, True, False]
+        cli.main(["nodes", "--forget"])
+        assert "peers" not in config.load()
+    finally:
+        a.stop()
