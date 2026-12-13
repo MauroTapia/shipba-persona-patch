@@ -28,7 +28,8 @@ def _q(s: object) -> str:
 
 
 def describe(lease: dict) -> str:
-    parts = [f"{lease.get('requester', '?')} pide {lease.get('requested_mem_gb', 0):g} GiB de memoria para {lease.get('model', '?')} ({lease.get('job_type', '')})."]
+    who, gb = lease.get("requester", "?"), lease.get("requested_mem_gb", 0)
+    parts = [f"{who} pide {gb:g} GiB de memoria para {lease.get('model', '?')} ({lease.get('job_type', '')})."]
     det = []
     if lease.get("proposed_layers"):
         a, b = lease["proposed_layers"]

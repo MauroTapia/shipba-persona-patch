@@ -153,7 +153,8 @@ def main(argv: list[str] | None = None) -> None:
         ls = (st or {}).get("lease") or {}
         info = (st or {}).get("info") or {}
         # rebuild only when something a menu item shows changed (rebuilding closes an open menu)
-        key = None if st is None else (info.get("state"), ls.get("lease_id"), ls.get("status"), tuple(ls.get("assigned_layers") or ()), info.get("steps_served") // 10 * 10 if info.get("steps_served") else 0)
+        steps = (info.get("steps_served") or 0) // 10 * 10
+        key = None if st is None else (info.get("state"), ls.get("lease_id"), ls.get("status"), tuple(ls.get("assigned_layers") or ()), steps)
         if key != last["key"]:
             last["key"] = key
             rebuild(st)
