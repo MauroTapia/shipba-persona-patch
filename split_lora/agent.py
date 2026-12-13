@@ -276,7 +276,7 @@ class ResourceAgent:
             if self.auto_approve:
                 self._approve_locked(lease_id, min(requested, self.max_mem_gb), by="auto")
         if not self.auto_approve:
-            self.notify_fn("Split-LoRA · pedido de memoria", f"{requester} pide {requested:g} GB para {model}. Abrí el Gadget para aceptar.")
+            self.notify_fn("Split-LoRA · pedido de memoria", f"{requester} pide {requested:g} GB para {model}. Aceptalo en la terminal de split-lora share o en el Gadget.")
         return self.lease_status(lease_id)
 
     def _approve_locked(self, lease_id: str, granted: float, by: str) -> None:

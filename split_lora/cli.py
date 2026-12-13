@@ -1,4 +1,9 @@
-"""split-lora command line: serve | train | generate | status | agent | plan | pull | runbook | rehearse | fetch | doctor."""
+"""split-lora command line.
+
+Three verbs for the resource-pull flow: ``setup`` (once per machine), ``share`` (give memory, approve
+requests in this terminal) and ``pull`` (ask for it, train and generate). The rest: serve | train |
+generate | status | agent | plan | runbook | rehearse | fetch | doctor.
+"""
 
 from __future__ import annotations
 
@@ -14,7 +19,7 @@ import subprocess
 import sys
 import time
 
-from . import __version__, protocol, runner, toy
+from . import __version__, config, protocol, runner, toy
 from .ui import UI, flatten_chain, fmt_bytes, fmt_dur, sparkline, stage_label, where
 
 DEFAULT_PORT = 8788
@@ -25,10 +30,28 @@ def _log(obj: dict) -> None:
 
 
 def _token(a: argparse.Namespace) -> str:
-    tok = a.token or os.environ.get("SPLIT_LORA_TOKEN")
+    tok = a.token or os.environ.get("SPLIT_LORA_TOKEN") or config.load().get("token")
     if not tok:
-        raise SystemExit("missing --token (or SPLIT_LORA_TOKEN). Make one: python -c \"import secrets;print(secrets.token_urlsafe(16))\"")
+        raise SystemExit("no token on this machine. Run `split-lora setup` (first machine) or `split-lora setup --token <the shared token>` (the others).")
     return tok
+
+
+def _my_name(given: str | None) -> str:
+    return given or config.load().get("name") or socket.gethostname().split(".")[0]
+
+
+def _my_mem(given, backend: str) -> float:
+    """GiB to donate: flag, else what `setup --mem` saved, else half of this machine's memory."""
+    from . import planner
+    from .agent import detect_hw_mem_gb
+
+    v = given if given is not None else config.load().get("mem")
+    if v is not None:
+        return planner.parse_mem(str(v))
+    hw = detect_hw_mem_gb(backend)
+    if not hw:
+        raise SystemExit("could not detect this machine's memory: pass the GiB to donate (--mem / --max-mem / --my-mem)")
+    return float(max(1, int(hw / 2)))
 
 
 def _add_common(p: argparse.ArgumentParser, next_url: str | None = "optional") -> None:
@@ -76,6 +99,28 @@ def _build(a: argparse.Namespace):
         a.backend, layers, model=a.model, toy_cfg=cfg, lora_r=a.lora_r, lora_alpha=a.lora_alpha, lr=a.lr,
         grad_ckpt=not a.no_grad_ckpt, device=a.device, dtype=a.dtype, quant=a.quant,
     )
+
+
+# --------------------------------------------------------------------------- setup
+def cmd_setup(a: argparse.Namespace) -> None:
+    import secrets
+
+    from . import planner
+
+    cfg = config.load()
+    made = not (a.token or cfg.get("token"))
+    cfg["token"] = a.token or cfg.get("token") or secrets.token_urlsafe(16)
+    cfg["name"] = a.name or cfg.get("name") or socket.gethostname().split(".")[0]
+    if a.mem is not None:
+        cfg["mem"] = planner.parse_mem(a.mem)
+    where_ = config.save(cfg)
+    ui = UI()
+    ui.line(f"[bold]split-lora setup[/bold] · {ui.esc(cfg['name'])}" + (f" · dona hasta {cfg['mem']:g} GiB" if cfg.get("mem") else ""))
+    ui.line(f"  Guardado en {ui.esc(where_)} (solo lo lee tu usuario).")
+    ui.line(("  Token nuevo. " if made else "  ") + "En cada una de las otras máquinas, una sola vez:")
+    ui.line(f"    [cyan]split-lora setup --token {ui.esc(cfg['token'])}[/cyan]")
+    ui.line("  Pasalo por un canal privado: quien lo tiene puede pedirle memoria a estas máquinas.")
+    ui.line("  Después:  [cyan]split-lora share[/cyan] (dar memoria)   ·   [cyan]split-lora pull <máquina> …[/cyan] (pedirla)")
 
 
 # --------------------------------------------------------------------------- serve
@@ -339,24 +384,62 @@ def _default_mem_backend() -> str:
     return "mlx" if platform.system() == "Darwin" else "cuda"
 
 
+def _watch_agent(ag, ui: UI, prompt: bool) -> None:
+    """Foreground loop of an agent: narrate every state change and, on a terminal, approve or reject right here."""
+    from .agent import LeaseError
+
+    labels = {"approved": "aprobado, esperando el corte", "fetching": "cargando su tramo …", "ready": "tramo montado, listo", "training": "sirviendo pasos",
+              "idle": "libre, esperando pedidos"}
+    seen = asked = None
+    while True:
+        time.sleep(0.3)
+        ls, state = ag.lease, ag.current_state()
+        if prompt and ls and ls["status"] == "pending" and ls["lease_id"] != asked:
+            asked = ls["lease_id"]
+            top = min(ls["requested_mem_gb"], ag.max_mem_gb)
+            ui.line(f"\n[bold yellow]Pedido de memoria[/bold yellow] · [bold]{ui.esc(ls['requester'])}[/bold] pide {ls['requested_mem_gb']:g} GiB para {ui.esc(ls['model'])} ({ui.esc(ls['job_type'])})")
+            ans = input(f"  ¿Aceptar? [S = dar {top:g} GiB / un número = dar esos GiB / n = rechazar] ").strip().lower()
+            try:
+                if ans in ("n", "no"):
+                    ag.reject(asked, "rejected from the terminal")
+                    ui.line("  [red]Rechazado.[/red]")
+                else:
+                    try:
+                        gb = float(ans.replace("gib", "").replace("gb", "").replace("g", "")) if ans not in ("", "s", "si", "sí", "y", "yes") else top
+                    except ValueError:
+                        gb = top
+                    ui.line(f"  [green]Aceptado:[/green] {ag.approve(asked, gb)['granted_mem_gb']:g} GiB.")
+            except LeaseError as exc:  # answered from the Gadget meanwhile, or the requester gave up
+                ui.line(f"  [dim]{ui.esc(exc)}[/dim]")
+            continue
+        key = (state, tuple(ls["assigned_layers"]) if ls and ls.get("assigned_layers") else None)
+        if key != seen and state in labels:
+            lay = f" · capas {key[1][0]}:{key[1][1]} (stage {ls.get('stage')})" if key[1] and state != "idle" else ""
+            if seen is not None or state != "idle":
+                ui.line(f"  [dim]{time.strftime('%H:%M:%S')}[/dim]  {labels[state]}{lay}")
+            seen = key
+
+
 def cmd_agent(a: argparse.Namespace) -> None:
     from .agent import ResourceAgent, open_gadget
-    from .ui import UI
 
     tok = _token(a)
     ui = UI(plain=a.plain)
-    ag = ResourceAgent(a.name, a.max_mem, a.backend, tok, a.host, a.port, model_cache=a.model_cache, auto_approve=a.auto_approve, save_dir=a.save_dir).start()
+    name, mem = _my_name(a.name), _my_mem(a.max_mem, a.backend)
+    try:
+        ag = ResourceAgent(name, mem, a.backend, tok, a.host, a.port, model_cache=a.model_cache, auto_approve=a.auto_approve, save_dir=a.save_dir).start()
+    except OSError as exc:
+        raise SystemExit(f"cannot listen on port {a.port} ({exc}). Is another `split-lora share` running here? Use --port.") from None
     gadget = f"http://127.0.0.1:{ag.port}/ui"
-    ui.table(f"split-lora agent · {a.name}", ["", ""], [
-        ["Estado", "idle (standby, sin modelo cargado)"],
-        ["Backend", a.backend],
-        ["Memoria del equipo", f"{ag.hw_mem_gb} GiB" if ag.hw_mem_gb else "?"],
-        ["Tope a donar", f"{a.max_mem:g} GiB"],
-        ["Escucha en", f"http://{a.host}:{ag.port}  (peers: http://{socket.gethostname()}:{ag.port})"],
-        ["Gadget", gadget],
-        ["Aprobación", "automática (--auto-approve)" if a.auto_approve else "manual, desde el Gadget"],
-    ], show_header=False)
-    _log({"agent": a.name, "listening": f"http://{a.host}:{ag.port}", "gadget": gadget, "backend": a.backend, "max_mem_gb": a.max_mem, "hw_mem_gb": ag.hw_mem_gb, "auto_approve": a.auto_approve})
+    lan = _lan_addresses(ag.port) if a.host in ("0.0.0.0", "") else [f"http://{a.host}:{ag.port}"]
+    prompt = not a.auto_approve and sys.stdin.isatty()
+    how = "automática" if a.auto_approve else ("acá mismo, en esta terminal (o en el Gadget)" if prompt else "desde el Gadget")
+    ui.line(f"[bold]split-lora share[/bold] · [bold]{ui.esc(name)}[/bold] · {a.backend} · dona hasta [bold]{mem:g} GiB[/bold]" + (f" de {ag.hw_mem_gb:g}" if ag.hw_mem_gb else ""))
+    ui.line(f"  Para pedirle memoria a esta máquina:  [cyan]split-lora pull {ui.esc((lan or [gadget[:-3]])[0])}[/cyan]")
+    for alt in lan[1:]:
+        ui.line(f"  [dim]o por IP: {ui.esc(alt)}[/dim]")
+    ui.line(f"  Aprobación {how} · Gadget: {gadget}")
+    ui.json({"agent": name, "listening": f"http://{a.host}:{ag.port}", "gadget": gadget, "backend": a.backend, "max_mem_gb": mem, "hw_mem_gb": ag.hw_mem_gb, "auto_approve": a.auto_approve})
     if a.open_gadget:
         open_gadget(ag.port)
     tunnel = None
@@ -366,12 +449,12 @@ def cmd_agent(a: argparse.Namespace) -> None:
         tunnel = Tunnel(ag.port)
         url = tunnel.start()
         bar = "=" * 72
-        print(f"\n{bar}\n  Agent {a.name} public URL:  {url}\n  coordinator uses:  split-lora pull --peers ...,{url} --token <same token>\n{bar}\n", flush=True)
-        _log({"tunnel_url": url})
+        print(f"\n{bar}\n  Agent {name} public URL:  {url}\n  coordinator uses:  split-lora pull {url}\n{bar}\n", flush=True)
+        ui.json({"tunnel_url": url})
+    ui.line("  [green]●[/green] libre, esperando pedidos …  (Ctrl-C para dejar de compartir)")
     try:
-        while True:
-            time.sleep(3600)
-    except KeyboardInterrupt:
+        _watch_agent(ag, ui, prompt)
+    except (KeyboardInterrupt, EOFError):
         pass
     finally:
         if tunnel:
@@ -420,6 +503,14 @@ def cmd_plan(a: argparse.Namespace) -> None:
 
 
 # --------------------------------------------------------------------------- pull
+def _peer_url(u: str) -> str:
+    """``mauro-mac.local`` -> ``http://mauro-mac.local:8788``; full URLs pass through."""
+    u = u.strip().rstrip("/")
+    if "://" in u:
+        return u
+    return f"http://{u}" if ":" in u else f"http://{u}:{DEFAULT_PORT}"
+
+
 def cmd_pull(a: argparse.Namespace) -> None:
     from . import planner
     from .pull import PullError, run_pull
@@ -427,12 +518,16 @@ def cmd_pull(a: argparse.Namespace) -> None:
 
     tok = _token(a)
     ui = UI(plain=a.plain)
+    peers = [_peer_url(u) for u in [*a.peer, *(a.peers or "").split(",")] if u.strip()]
+    if not peers:
+        raise SystemExit("who do we ask? e.g. `split-lora pull mauro-mac.local https://xyz.trycloudflare.com` (chain order; each one runs `split-lora share`)")
+    backend = a.my_backend or _default_mem_backend()
     if not a.toy and not a.train_data and not a.prompt:
         ui.line("[dim]Sin --train-data / --prompt / --toy: solo reparto y montaje de tramos.[/dim]")
     try:
         res = run_pull(
-            [u.strip() for u in a.peers.split(",") if u.strip()], tok, planner.parse_mem(a.my_mem), a.my_backend or _default_mem_backend(),
-            model=a.model, toy=a.toy, my_name=a.my_name, my_model_dir=a.my_model_dir, train_data=a.train_data, eval_data=a.eval_data,
+            peers, tok, _my_mem(a.my_mem, backend), backend,
+            model=a.model, toy=a.toy, my_name=_my_name(a.my_name), my_model_dir=a.my_model_dir, train_data=a.train_data, eval_data=a.eval_data,
             steps=a.steps, lr=a.lr, batch=a.batch, seq=a.seq, max_len=a.max_len, grad_accum=a.grad_accum, schedule=a.schedule, warmup=a.warmup,
             prompt=a.prompt, max_new_tokens=a.max_new_tokens, wire=a.wire, approve_timeout=a.approve_timeout, ready_timeout=a.ready_timeout,
             save_adapters=a.save_adapters, release_after=a.release_after, cuts=planner.parse_cuts(a.cuts), toy_n_layers=a.toy_n_layers,
@@ -457,6 +552,7 @@ LAUNCHER_URL = "https://raw.githubusercontent.com/MauroTapia/shipba-persona-patc
 
 
 RUNBOOK_TOKEN = "export SPLIT_LORA_TOKEN=<TOKEN>   # same on every machine"
+RUNBOOK_SETUP = "split-lora setup --token <TOKEN>   # once; the first machine runs plain `split-lora setup` and gets the token"
 
 
 def _runbook_manual(pre: dict, cuts: list[str], names: list[str], urls: list) -> list[dict]:
@@ -498,24 +594,24 @@ def _runbook_pull(pre: dict, cuts: list[str], names: list[str], urls: list, mac_
     """agents + coordinator: every peer donates memory from its Gadget, `pull` slices, trains and generates."""
     toy_mode = pre.get("toy", False)
     last = len(cuts) - 1
-    peers = ",".join(urls[1:])
+    peers = " ".join(urls[1:])
     steps = [{"machine": names[last], "role": "peer · GPU agent, auto-approve + tunnel", "start": "first",
               "commands": [f"!wget -q {LAUNCHER_URL}", f"!SPLIT_LORA_TOKEN=<TOKEN> python serve_last_stage.py --agent --name {names[last]}"],
               "note": "loads nothing until the coordinator commits a slice; prints 'Agent … public URL: https://….trycloudflare.com' → that is --gpu-url"}]
     for i in range(last - 1, 0, -1):
         cache = "" if toy_mode else " --model-cache ~/models"
         steps.append({"machine": names[i], "role": "peer · Mac agent, MLX, standby", "start": "any time before the pull",
-                      "commands": [RUNBOOK_TOKEN, "caffeinate -dims &", f"split-lora agent --name {names[i]} --max-mem {mac_mem} --backend mlx{cache} --open-gadget"],
-                      "note": f"Gadget at http://127.0.0.1:{DEFAULT_PORT}/ui: accept the request (slider = memory to donate), revoke any time"})
+                      "commands": [RUNBOOK_SETUP, "caffeinate -dims &", f"split-lora share --name {names[i]} --mem {mac_mem}{cache}"],
+                      "note": f"the request shows up in that terminal (and as a notification): Enter accepts. Gadget, to revoke: http://127.0.0.1:{DEFAULT_PORT}/ui"})
     if toy_mode:
-        pull = f"split-lora pull --peers {peers} --my-mem {mac_mem} --my-name {names[0]} --toy --steps 10 --prompt hola --release-after"
+        pull = f"split-lora pull {peers} --my-mem {mac_mem} --my-name {names[0]} --toy --steps 10 --prompt hola --release-after"
     else:
         inner = ",".join(c.split(":")[0] for c in cuts[1:])
-        pull = (f"split-lora pull --peers {peers} --my-mem {mac_mem} --my-name {names[0]} --model qwen3.8-27b --wire fp16 --cuts {inner} "
+        pull = (f"split-lora pull {peers} --my-mem {mac_mem} --my-name {names[0]} --model qwen3.8-27b --wire fp16 --cuts {inner} "
                 "--train-data examples/json_task_train.jsonl --eval-data examples/json_task_heldout.jsonl "
                 "--steps 20 --grad-accum 4 --lr 2e-4 --schedule cosine --warmup 3 --save-adapters ~/adapters "
                 "--prompt $'Hoy es 2026-12-13 (domingo).\\nMensaje: recordame pagarle a Juli $12.000 el viernes a las 18\\nJSON:'")
-    cmds = [RUNBOOK_TOKEN, "caffeinate -dims &", f"split-lora plan --peers {peers} --my-mem {mac_mem} --my-backend mlx" + (" --toy" if toy_mode else "") + "   # does it fit?", pull]
+    cmds = [RUNBOOK_SETUP, "caffeinate -dims &", f"split-lora plan --peers {','.join(urls[1:])} --my-mem {mac_mem} --my-backend mlx" + (" --toy" if toy_mode else "") + "   # does it fit?", pull]
     steps.append({"machine": names[0], "role": "coordinator · stage 0 (data, embedding, drives the chain) · Mac, MLX", "start": "last", "commands": cmds,
                   "note": "--cuts reuses the slices already fetched; drop it to let the planner cut by granted memory. Side screen once it trains: split-lora status --next-url " + urls[1] + " --watch 2"})
     return steps
@@ -679,11 +775,27 @@ def cmd_doctor(a: argparse.Namespace) -> None:
 
 
 # --------------------------------------------------------------------------- main
+def _add_agent_args(ag: argparse.ArgumentParser) -> None:
+    ag.add_argument("--name", default=None, help="default: the name from `setup`, else the hostname")
+    ag.add_argument("--port", type=int, default=DEFAULT_PORT)
+    ag.add_argument("--host", default="0.0.0.0")
+    ag.add_argument("--max-mem", "--mem", dest="max_mem", default=None, help="max GiB to donate (default: `setup --mem`, else half of this machine's memory)")
+    ag.add_argument("--backend", choices=("mlx", "cuda", "torch", "cpu"), default="mlx" if platform.system() == "Darwin" else "cuda")
+    ag.add_argument("--model-cache", default=None, help="dir with slices from `split-lora fetch` (reused if layers match; else fetched here)")
+    ag.add_argument("--save-dir", default="adapters", help="where this stage saves adapters when stage 0 asks")
+    ag.add_argument("--auto-approve", action="store_true", help="approve every pull with min(requested, --max-mem)")
+    ag.add_argument("--open-gadget", action="store_true", help="macOS: open the Gadget in the browser")
+    ag.add_argument("--tunnel", action="store_true", help="also open a cloudflared quick tunnel and print its URL")
+    ag.add_argument("--token", default=None)
+    ag.add_argument("--plain", action="store_true", help="no rich output")
+    ag.set_defaults(fn=cmd_agent)
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="split-lora",
         description="Train one LoRA across machines that each hold a slice of layers (Macs with MLX, GPUs with PyTorch).",
-        epilog="Start here: `split-lora runbook` prints the command for every machine; `split-lora rehearse` runs the whole chain locally.",
+        epilog="Start here: `split-lora setup` once per machine, `split-lora share` on the ones that give memory, `split-lora pull <machine> ...` on the one that asks. `split-lora rehearse` runs a whole chain locally.",
     )
     p.add_argument("--version", action="version", version=__version__)
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -740,20 +852,15 @@ def build_parser() -> argparse.ArgumentParser:
     st.add_argument("--watch", type=float, default=0, help="refresh every N seconds (side screen during the demo)")
     st.set_defaults(fn=cmd_status)
 
-    ag = sub.add_parser("agent", help="standby daemon that donates memory: accepts/caps/rejects resource pulls via a local Gadget UI")
-    ag.add_argument("--name", default=socket.gethostname().split(".")[0])
-    ag.add_argument("--port", type=int, default=DEFAULT_PORT)
-    ag.add_argument("--host", default="0.0.0.0")
-    ag.add_argument("--max-mem", type=float, default=8.0, help="max GiB this machine is willing to donate")
-    ag.add_argument("--backend", choices=("mlx", "cuda", "torch", "cpu"), default="mlx" if platform.system() == "Darwin" else "cuda")
-    ag.add_argument("--model-cache", default=None, help="dir with slices from `split-lora fetch` (reused if layers match; else fetched here)")
-    ag.add_argument("--save-dir", default="adapters", help="where this stage saves adapters when stage 0 asks")
-    ag.add_argument("--auto-approve", action="store_true", help="approve every pull with min(requested, --max-mem)")
-    ag.add_argument("--open-gadget", action="store_true", help="macOS: open the Gadget in the browser")
-    ag.add_argument("--tunnel", action="store_true", help="also open a cloudflared quick tunnel and print its URL")
-    ag.add_argument("--token", default=None)
-    ag.add_argument("--plain", action="store_true", help="no rich output")
-    ag.set_defaults(fn=cmd_agent)
+    su = sub.add_parser("setup", help="once per machine: save the shared token (and this machine's name) so no command needs --token")
+    su.add_argument("--token", default=None, help="the token `setup` printed on the first machine (omit there: one is generated)")
+    su.add_argument("--name", default=None, help="how this machine shows up to the others (default: hostname)")
+    su.add_argument("--mem", default=None, help="GiB this machine donates by default (default: half of its memory)")
+    su.set_defaults(fn=cmd_setup)
+
+    for verb, text in (("share", "give memory: wait for requests and approve them in this terminal (or in the Gadget)"), ("agent", "same as `share` (original name)")):
+        ag = sub.add_parser(verb, help=text)
+        _add_agent_args(ag)
 
     pl = sub.add_parser("plan", help="memory-aware auto-slicer: which layers go to which node")
     pl.add_argument("--model", default="qwen3.8-27b", help="preset (qwen3.8-27b, toy), HF repo id or local dir")
@@ -769,9 +876,10 @@ def build_parser() -> argparse.ArgumentParser:
     pl.add_argument("--plain", action="store_true")
     pl.set_defaults(fn=cmd_plan)
 
-    pu = sub.add_parser("pull", help="coordinator: request memory from agents, auto-slice, train + infer on the same cut")
-    pu.add_argument("--peers", required=True, help="agent URLs in chain order, e.g. http://mauro-mac.local:8788,https://x.trycloudflare.com")
-    pu.add_argument("--my-mem", required=True, help="GiB this machine (stage 0) donates")
+    pu = sub.add_parser("pull", help="ask machines running `share` for memory, auto-slice, train + generate on the same cut")
+    pu.add_argument("peer", nargs="*", help="who to ask, in chain order: mauro-mac.local, 192.168.0.12, https://x.trycloudflare.com")
+    pu.add_argument("--peers", default=None, help="same, comma separated (original form)")
+    pu.add_argument("--my-mem", default=None, help="GiB this machine (stage 0) puts in (default: `setup --mem`, else half of its memory)")
     pu.add_argument("--my-backend", default=None, help="mlx | cuda (default: mlx on macOS)")
     pu.add_argument("--my-name", default=None)
     pu.add_argument("--model", default="qwen3.8-27b", help="preset (qwen3.8-27b) or HF repo / local dir")

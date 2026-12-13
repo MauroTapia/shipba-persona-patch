@@ -735,5 +735,27 @@ def test_runbook_validates_cut_and_lists_every_machine():
     assert "--next-url http://m.local:8788" in manual["steps"][2]["commands"][-1]
     pull = runbook("--flow", "pull")
     assert [s["machine"] for s in pull["steps"]] == ["Kaggle", "Mauro", "Smoke"]
-    assert "--agent" in pull["steps"][0]["commands"][-1] and "split-lora agent" in pull["steps"][1]["commands"][-1]
-    assert "--peers http://m.local:8788,https://x.trycloudflare.com" in pull["steps"][2]["commands"][-1] and "--cuts 21,42" in pull["steps"][2]["commands"][-1]
+    assert "--agent" in pull["steps"][0]["commands"][-1] and "split-lora share" in pull["steps"][1]["commands"][-1]
+    assert "split-lora pull http://m.local:8788 https://x.trycloudflare.com " in pull["steps"][2]["commands"][-1] and "--cuts 21,42" in pull["steps"][2]["commands"][-1]
+
+
+def test_setup_saves_the_token_and_commands_read_it(tmp_path, monkeypatch):
+    import argparse
+
+    from split_lora import cli, config
+
+    monkeypatch.setenv("SPLIT_LORA_CONFIG", str(tmp_path / "cfg" / "config.json"))
+    monkeypatch.delenv("SPLIT_LORA_TOKEN", raising=False)
+    none = argparse.Namespace(token=None)
+    with pytest.raises(SystemExit, match="split-lora setup"):
+        cli._token(none)
+    cli.main(["setup", "--name", "smoke", "--mem", "8G"])
+    cfg = config.load()
+    assert cfg["name"] == "smoke" and cfg["mem"] == 8.0 and len(cfg["token"]) >= 16
+    assert (config.path().stat().st_mode & 0o777) == 0o600
+    assert cli._token(none) == cfg["token"] and cli._my_name(None) == "smoke" and cli._my_mem(None, "mlx") == 8.0
+    cli.main(["setup", "--token", "shared-token-from-the-first-mac"])  # joining machine: keeps name and mem
+    assert config.load() == {"token": "shared-token-from-the-first-mac", "name": "smoke", "mem": 8.0}
+    assert cli._token(argparse.Namespace(token="flag-wins")) == "flag-wins"
+    assert [cli._peer_url(u) for u in ("mauro-mac.local", "10.0.0.5:9000", "https://x.trycloudflare.com/")] == [
+        "http://mauro-mac.local:8788", "http://10.0.0.5:9000", "https://x.trycloudflare.com"]

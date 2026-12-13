@@ -38,6 +38,23 @@ Las `--layers` tienen que encadenar: donde termina uno empieza el siguiente. Si 
 
 Los dos lados usan checkpoints distintos (MLX 4-bit en las Macs, NF4 en Kaggle). Eso ya funcionó en la corrida en vivo de 2 nodos: posiciones `arange(T)` en los dos lados, el patrón de capas lineales/full attention sigue el índice global, `H` es el residual crudo y el último stage aplica la norm final.
 
+## Lo más corto: pedir, habilitar, dar
+
+```bash
+# Una vez por máquina. La primera genera el token y lo imprime:
+split-lora setup
+# Las demás lo copian (por un canal privado):
+split-lora setup --token <TOKEN>
+
+# DAR (Mauro): queda esperando y dice cómo pedirle
+split-lora share
+
+# PEDIR (Smoke): máquinas en orden de cadena
+split-lora pull mauro-mac.local --toy --steps 10 --prompt hola
+```
+
+**Habilitar:** en la terminal de `share` aparece `Smoke pide 8 GiB … ¿Aceptar?` (y la notificación de macOS). Enter acepta, un número limita los GiB, `n` rechaza. `pull` avisa a quién está esperando. Por default cada máquina ofrece la mitad de su memoria (`--mem` o `setup --mem` lo cambian). Probado con el toy en una sola Mac; entre dos Macs y con el 27B todavía no.
+
 ## Flujo nuevo: agent + pull (recomendado)
 
 Nadie tipea `--layers`: cada peer corre un **agent** y acepta el pedido desde el **Gadget**; el coordinador corta según la memoria concedida. Por qué: [`mentor-feedback-mati.md`](mentor-feedback-mati.md). **Estado:** probado en CPU con el toy; con el 27B todavía no corrió en hardware. Si algo falla, los pasos 1–4 de abajo (flujo manual) siguen andando igual.
