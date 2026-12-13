@@ -347,7 +347,7 @@ def build_stage_dir(model_dir: str | Path, a: int, b: int) -> Path:
     wmap: dict[str, str] = {}
     files = sorted(model_dir.glob("*.safetensors"))
     if not files:
-        raise FileNotFoundError(f"no *.safetensors in {model_dir}; run `split-lora fetch` first")
+        raise FileNotFoundError(f"no *.safetensors in {model_dir}; run `ayni fetch` first")
     for f in files:
         body, extra = {}, {}
         with safe_open(str(f), framework="pt") as sf:

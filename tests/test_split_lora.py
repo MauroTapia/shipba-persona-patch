@@ -735,8 +735,8 @@ def test_runbook_validates_cut_and_lists_every_machine():
     assert "--next-url http://m.local:8788" in manual["steps"][2]["commands"][-1]
     pull = runbook("--flow", "pull")
     assert [s["machine"] for s in pull["steps"]] == ["Kaggle", "Mauro", "Smoke"]
-    assert "--agent" in pull["steps"][0]["commands"][-1] and "split-lora share" in pull["steps"][1]["commands"][-1]
-    assert "split-lora pull http://m.local:8788 https://x.trycloudflare.com " in pull["steps"][2]["commands"][-1] and "--cuts 21,42" in pull["steps"][2]["commands"][-1]
+    assert "--agent" in pull["steps"][0]["commands"][-1] and "ayni share" in pull["steps"][1]["commands"][-1]
+    assert "ayni pull http://m.local:8788 https://x.trycloudflare.com " in pull["steps"][2]["commands"][-1] and "--cuts 21,42" in pull["steps"][2]["commands"][-1]
 
 
 def test_setup_saves_the_token_and_commands_read_it(tmp_path, monkeypatch):
@@ -747,7 +747,7 @@ def test_setup_saves_the_token_and_commands_read_it(tmp_path, monkeypatch):
     monkeypatch.setenv("SPLIT_LORA_CONFIG", str(tmp_path / "cfg" / "config.json"))
     monkeypatch.delenv("SPLIT_LORA_TOKEN", raising=False)
     none = argparse.Namespace(token=None)
-    with pytest.raises(SystemExit, match="split-lora setup"):
+    with pytest.raises(SystemExit, match="ayni setup"):
         cli._token(none)
     cli.main(["setup", "--name", "smoke", "--mem", "8G"])
     cfg = config.load()

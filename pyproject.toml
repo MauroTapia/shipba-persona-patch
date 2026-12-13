@@ -25,7 +25,8 @@ cuda = [
 dev = ["pytest>=8", "torch>=2.2", "transformers>=4.57", "safetensors>=0.4", "huggingface_hub>=0.24"]
 
 [project.scripts]
-split-lora = "split_lora.cli:main"
+ayni = "split_lora.cli:main"
+split-lora = "split_lora.cli:main"  # original name, kept so running nodes and notebooks keep working
 
 [tool.setuptools.packages.find]
 include = ["split_lora*"]

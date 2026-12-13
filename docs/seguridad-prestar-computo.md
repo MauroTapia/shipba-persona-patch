@@ -4,7 +4,7 @@ Estado al 13/12/2026, leído del código de `split_lora/` (`agent.py`, `transpor
 
 ## Qué acceso da `share`
 
-`split-lora share` levanta un agente HTTP que escucha en todas las interfaces (`--host 0.0.0.0` por defecto). Cualquiera que llegue a ese puerto **y tenga el token compartido** puede:
+`ayni share` levanta un agente HTTP que escucha en todas las interfaces (`--host 0.0.0.0` por defecto). Cualquiera que llegue a ese puerto **y tenga el token compartido** puede:
 
 - Pedirte memoria (`/lease/request`). Vos aprobás o rechazás cada pedido en el panel, salvo que corras con `--auto-approve`.
 - Una vez aprobado, elegir qué modelo bajás (`/lease/commit`): un preset o un repo de Hugging Face. Tu máquina baja **solo tu tramo de capas**: archivos `safetensors` y la config. No acepta rutas locales.

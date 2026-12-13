@@ -1,4 +1,4 @@
-"""macOS menu bar icon for ``split-lora share``.
+"""macOS menu bar icon for ``ayni share``.
 
 A separate process (``python -m split_lora.menubar --port 8788``) that ``share`` starts by
 itself. It talks to the agent over the same loopback-only endpoints as the Gadget
@@ -108,7 +108,7 @@ def main(argv: list[str] | None = None) -> None:
     def rebuild(st: dict | None) -> None:
         app.menu.clear()
         if st is None:
-            app.menu.update([item("split-lora share no responde"), None, item("Cerrar ícono", lambda _: rumps.quit_application())])
+            app.menu.update([item("ayni share no responde"), None, item("Cerrar ícono", lambda _: rumps.quit_application())])
             return
         info, ls = st["info"], st["lease"]
         L = info.get("lease") or {}
