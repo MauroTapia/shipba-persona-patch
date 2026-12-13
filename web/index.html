@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ayni · pitch</title>
+<title>ayni</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
 <style>
@@ -465,7 +465,7 @@
     const n = NAMES[nameIdx];
     document.getElementById('brand').textContent = n;
     document.querySelectorAll('.pill').forEach(p => p.textContent = n + (p.classList.contains('solid') ? ' pull' : ' share'));
-    document.title = n + ' · pitch';
+    document.title = n;
     wrap.setAttribute('aria-label', n);
     wrap.innerHTML = '';
     strips = [];
@@ -521,6 +521,29 @@
     setTimeout(() => b.textContent = 'copiar', 1400);
   }));
 
+
+  /* ---------- transitions: the old slide lifts away, the new one settles in ---------- */
+  let booted = false;
+  function transition(from, to, dir, animate) {
+    slides.forEach(s => { if (s !== from && s !== to) { s.classList.remove('on'); s.getAnimations().forEach(a => a.cancel()); } });
+    to.classList.add('on');
+    if (!animate || reduce || from === to) { if (from !== to) from.classList.remove('on'); return; }
+    to.getAnimations().forEach(a => a.cancel());
+    from.animate([
+      { opacity: 1, transform: 'none', filter: 'blur(0)' },
+      { opacity: 0, transform: `translateY(${-36 * dir}px) scale(.985)`, filter: 'blur(6px)' }
+    ], { duration: 420, easing: 'cubic-bezier(.4,0,.2,1)', fill: 'forwards' })
+      .finished.then(() => { if (from !== slides[cur]) { from.classList.remove('on'); from.getAnimations().forEach(a => a.cancel()); } }).catch(() => {});
+    to.animate([
+      { opacity: 0, transform: `translateY(${44 * dir}px) scale(.99)`, filter: 'blur(8px)' },
+      { opacity: 1, transform: 'none', filter: 'blur(0)' }
+    ], { duration: 720, delay: 120, easing: 'cubic-bezier(.2,.7,.2,1)', fill: 'backwards' });
+    // headline and body arrive a beat apart
+    [...to.querySelectorAll('h1, p, .card, .pill')].slice(0, 8).forEach((el, k) => el.animate([
+      { opacity: 0, transform: `translateY(${18 * dir}px)` }, { opacity: 1, transform: 'none' }
+    ], { duration: 620, delay: 200 + k * 60, easing: 'cubic-bezier(.2,.7,.2,1)', fill: 'backwards' }));
+  }
+
   /* ---------- deck ---------- */
   const slides = [...document.querySelectorAll('.slide')];
   const navBtns = [...document.querySelectorAll('#nav button')];
@@ -529,8 +552,9 @@
   function go(i) {
     i = Math.max(0, Math.min(slides.length - 1, i));
     if (cur === 0 && i > 0 && slides[0].classList.contains('on') && !exiting) { dissolve(() => go(i)); return; }
+    const prev = cur, dir = i >= prev ? 1 : -1;
     cur = i;
-    slides.forEach((s, k) => s.classList.toggle('on', k === cur));
+    transition(slides[prev], slides[cur], dir, prev !== cur && booted);
     navBtns.forEach((b, k) => b.classList.toggle('on', k === cur));
     count.textContent = `${String(cur + 1).padStart(2, '0')} / ${String(slides.length).padStart(2, '0')}`;
     enteredAt = performance.now();
@@ -538,7 +562,6 @@
     if (cur === 0) assemble();
     if (cur === 1) requestAnimationFrame(() => requestAnimationFrame(() =>
       document.querySelectorAll('.bar').forEach(b => b.style.width = b.dataset.w + 'px')));
-    try { history.replaceState(null, '', '#' + (cur + 1)); } catch (e) {}
   }
   navBtns.forEach(b => b.addEventListener('click', () => go(+b.dataset.go)));
   addEventListener('keydown', e => {
@@ -574,7 +597,6 @@
     if (Math.abs(d) > 50) go(cur + (d > 0 ? 1 : -1));
     touchY = touchX = null;
   }, { passive: true });
-  addEventListener('hashchange', () => { const n = parseInt(location.hash.slice(1), 10); if (!isNaN(n) && n - 1 !== cur) go(n - 1); });
 
   /* ---------- pitch timer: 60 s ---------- */
   const timer = document.getElementById('timer');
@@ -601,8 +623,10 @@
   addEventListener('resize', fit);
   fit();
   buildName();
-  const start = parseInt((location.hash || '#1').slice(1), 10);
+  const start = parseInt((location.hash || '#1').slice(1), 10);   // #3 still opens slide 3, then the URL is cleaned
   go(isNaN(start) ? 0 : start - 1);
+  booted = true;
+  if (location.hash) try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
   timerStart = 0;
   document.fonts?.ready.then(() => requestAnimationFrame(frame)) ?? requestAnimationFrame(frame);
 })();
