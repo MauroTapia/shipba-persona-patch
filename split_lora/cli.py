@@ -743,7 +743,7 @@ def cmd_run(a: argparse.Namespace) -> None:
     model = a.model.strip().lower()
     argv = ["pull"]
     if model == "toy":
-        argv += ["--toy", "--steps", str(a.steps or 10), "--prompt", a.prompt or "hola"]
+        argv += ["--toy", "--steps", str(a.steps or 10)] + (["--prompt", a.prompt] if a.prompt else [])
     else:
         spec = planner.preset_for(model)
         if spec is None or spec.toy:

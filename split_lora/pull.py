@@ -24,7 +24,7 @@ from typing import Any
 
 from . import planner, runner
 from .transport import Client, RemoteError
-from .ui import UI
+from .ui import UI, fmt_ms
 
 
 class PullError(RuntimeError):
@@ -344,6 +344,7 @@ def _run_stage0(ui, final, ps, token, toy_mode, model, my_backend, my_model_dir,
         batch_fn, held = runner.make_batches(seg, toy_mode, src, train_data, eval_data, batch, seq, max_len)
         rows: list[list] = []
         ev: dict = {}
+        chain: dict = {}  # last optimizer step: time each machine spent on its slice, and the network
 
         def render():
             if not ui.rich:
@@ -353,7 +354,14 @@ def _run_stage0(ui, final, ps, token, toy_mode, model, my_backend, my_model_dir,
             cap = "corte: " + slices + "".join(f"\nheld-out {k}: {v:.4f}" for k, v in ev.items())
             t = ui.make_table("Entrenando en el cluster", ["Step", "Loss", "fwd ms", "net ms", "bwd ms", "hops ms", "lr"], rows[-12:],
                               styles={c: "right" for c in ("Loss", "fwd ms", "net ms", "bwd ms")}, caption=cap)
-            return Group(t)
+            if not chain:
+                return Group(t)
+            top = max([*chain["times"].values(), chain["net"], 1e-9])
+            bar = lambda ms, color: f"[{color}]{'█' * max(1, round(16 * ms / top))}[/{color}]"  # noqa: E731
+            who = [[s.node, s.backend, f"capas {s.layers_str}", fmt_ms(chain["times"].get(s.stage)), bar(chain["times"].get(s.stage, 0.0), "cyan")] for s in final.stages]
+            who.append(["red", "", "H ↓  dL/dH ↑", fmt_ms(chain["net"]), bar(chain["net"], "yellow")])
+            t2 = ui.make_table(f"Paso {chain['step']} · dónde corrió", ["Máquina", "", "Su parte", "Tiempo", ""], who, styles={"Tiempo": "right"})
+            return Group(t, t2)
 
         with ui.live() as lv:
             def emit(d: dict) -> None:
@@ -369,7 +377,20 @@ def _run_stage0(ui, final, ps, token, toy_mode, model, my_backend, my_model_dir,
                 if ui.rich:
                     lv.update(render())
 
-            tr = runner.train_loop(head, batch_fn, held, steps, grad_accum, runner.base_lr_of(seg), schedule, warmup, 0, emit=emit)
+            def on_step(s: int, micros: list, lr: float) -> None:
+                selfs: dict[int, float] = {}
+                for m in micros:
+                    for h in m.get("hops", []):
+                        if h.get("self_ms") is not None:
+                            selfs[h["stage"]] = selfs.get(h["stage"], 0.0) + h["self_ms"]
+                rtt = sum(m["rtt_ms"] for m in micros)
+                chain.update(step=s + 1, times={0: sum(m["fwd_ms"] + m["bwd_ms"] for m in micros), **selfs}, net=max(0.0, rtt - sum(selfs.values())))
+                if ui.rich:
+                    lv.update(render())
+                else:
+                    ui.line("     " + " · ".join(f"{st.node} {fmt_ms(chain['times'].get(st.stage))}" for st in final.stages) + f" · red {fmt_ms(chain['net'])}")
+
+            tr = runner.train_loop(head, batch_fn, held, steps, grad_accum, runner.base_lr_of(seg), schedule, warmup, 0, emit=emit, on_step=on_step)
         out["train"] = tr
         if tr["eval_before"] is not None:
             ui.line(f"Held-out loss: [bold]{tr['eval_before']:.4f} -> {tr['eval_after']:.4f}[/bold]  ({steps} pasos, {tr['seconds']} s)")

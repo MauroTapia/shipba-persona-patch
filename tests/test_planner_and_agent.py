@@ -637,7 +637,7 @@ def test_run_builds_the_pull_for_the_saved_pool(tmp_path, monkeypatch, capsys):
         config.save({"peers": [ag.url()]})
         cli.main(["run"])  # toy by default
         out = capsys.readouterr().out
-        assert "ayni pull --toy --steps 10 --prompt hola" in out and "Held-out loss" in out
+        assert "ayni pull --toy --steps 10" in out and "--prompt" not in out and "Held-out loss" in out
         with pytest.raises(SystemExit, match="unknown model"):
             cli.main(["run", "gpt-9"])
     finally:
