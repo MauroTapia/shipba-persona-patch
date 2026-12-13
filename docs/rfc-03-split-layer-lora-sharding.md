@@ -24,7 +24,7 @@ No es un claim de velocidad. El split es **más lento** que una máquina que tuv
 | Gradient accumulation a través del corte | Hecho | 2 micro-batches: `0.0` |
 | Splitter HF genérico (Llama, Qwen2), carga por stage desde safetensors | Hecho, en modelos chiquitos con init aleatorio | `0.0` en eager, SDPA, embeddings atados y gradient checkpointing |
 | CLI HF por HTTP contra el baseline de un nodo | Hecho, modelo chiquito | 8 pasos, cable fp16, diferencia de loss máx `7.6e-6` |
-| Stage 0 en MLX con `mx.vjp` | Escrito, **sin correr** | El test existe y se saltea en Linux |
+| Stage 0 en MLX con `mx.vjp` | **Corrido en MacBook Air M5** (mlx 0.32.5) | CPU de MLX: paridad estricta `< 1e-4`; GPU Metal: dentro de 2% relativo (sección 7.1) |
 | Qwen2.5-7B real en MPS | **Sin correr** | Domingo 9:30 |
 | Stage del medio para un modelo HF (3-way real) | **No existe** | Toy solamente |
 | Base en 4 bits dentro del split | **No existe** | bitsandbytes es CUDA; MPS no lo tiene |
@@ -201,6 +201,29 @@ Lo nuestro, si algo: el corte entre una Mac en MLX y otra máquina en PyTorch co
 8. **El OOM de macOS no siempre es un OOM.** La memoria unificada puede irse a swap y el paso tarda minutos en vez de fallar. Si pasa, se muestra la presión de memoria, y se dice "no entrena en tiempo útil", no "OOM".
 9. **fp16 en la T4.** Sin bf16 nativo, el stage de la T4 corre en fp16, y Qwen puede desbordar. Se ve como `nan`. Opcional y último.
 10. **Red.** Por `cloudflared`, la estimación es ~1.5 s de comunicación por paso (7B, fp16). Para el demo vale Thunderbolt o cable.
+
+### 7.1 Hallazgo en Apple Silicon: precisión fp32 del matmul en la GPU Metal (MacBook Air M5, mlx 0.32.5)
+
+La primera corrida del `unittest` en la Mac dio **22 tests, 21 OK, 1 falla**: `test_mlx_shapes_and_vjp_parity` comparaba el Stage 0 de MLX en su dispositivo por defecto (GPU Metal) contra PyTorch CPU con cota absoluta `< 1e-4`.
+
+| Comparación contra PyTorch CPU | Forward, dif. abs. máx. | Forward, dif. relativa | Grads LoRA, dif. abs. máx. | Grads LoRA, peor dif. relativa por tensor |
+| --- | --- | --- | --- | --- |
+| MLX en su **CPU** | `1.997e-6` | `4.010e-7` | `2.480e-5` | `1.251e-6` |
+| MLX en la **GPU Metal** | `0.013434` | `0.002698` | `0.219318` (grad máx. `45.112`) | `0.009980` |
+
+Relativa = dif. abs. máx. / valor abs. máx. de la referencia.
+
+La causa no es la matemática de `stage0_mlx.py` ni `mx.vjp`: en la CPU de MLX la paridad es estricta. Es la precisión del matmul fp32 en la GPU Metal. Una sola multiplicación 64×64 fp32 contra float64:
+
+| Backend | Dif. abs. máx. vs float64 |
+| --- | --- |
+| MLX GPU Metal | `0.025755` |
+| MLX CPU | `7.158e-6` |
+| PyTorch CPU | `7.158e-6` |
+
+**Fix del test.** `test_mlx_shapes_and_vjp_parity` ahora (a) exige paridad estricta `< 1e-4` absoluta en la CPU de MLX y (b), si hay GPU Metal, corre también ahí con tolerancia relativa documentada `< 2%` en forward y en grads LoRA, y registra las difs. absolutas y relativas medidas más la sonda del matmul 64×64. Después del fix, en la Mac: **22/22 OK, 0 fallas, 0 skips**. En Linux sigue **22 tests, 21 OK, 1 skip** (sin `mlx`).
+
+**Qué implica.** Un Stage 0 en MLX sobre GPU Metal entrega gradientes LoRA que difieren de PyTorch en hasta ~1% relativo por tensor en este toy. No es un bug de lógica, pero la paridad exacta entre backends no se puede afirmar en GPU Metal; para comparar gradientes entre backends conviene MLX CPU o una tolerancia relativa explícita. Falta medir si el mismo efecto aparece en PyTorch MPS y en un Qwen real.
 
 ## 8. Domingo, hora por hora
 

@@ -595,25 +595,98 @@ class TestStage0MLX(unittest.TestCase):
                 stage0_mlx.Stage0MLX(CFG, K)
         _report("mlx_available", stage0_mlx.MLX_AVAILABLE)
 
+    @staticmethod
+    def _mlx_parity_on(stage0_mlx, dev) -> dict:
+        """Forward + VJP of MLX Stage 0 on ``dev`` against PyTorch CPU Stage 0."""
+        import mlx.core as mx
+
+        prev = mx.default_device()
+        mx.set_default_device(dev)
+        try:
+            ids, labels = make_batch(CFG, B, T, 0)
+            s0 = Stage0(CFG, K)
+            st = stage0_mlx.Stage0MLX(CFG, K, {n: p.detach().numpy() for n, p in s0.named_parameters()})
+            h = st.forward(ids.numpy())
+            shape_ok = tuple(h.shape) == (B, T, CFG.d_model)
+            h_t = s0(ids)
+            h_ref = h_t.detach().numpy()
+            fwd = float(np.abs(np.array(h) - h_ref).max())
+            g = torch.randn(h_t.shape, generator=torch.Generator().manual_seed(0))
+            h_t.backward(g)
+            grads = dict(zip(st.lora_names, (np.array(x) for x in st.grads(ids.numpy(), g.numpy()))))
+            lp = lora_params(s0)
+            gd = max(float(np.abs(grads[n] - p.grad.numpy()).max()) for n, p in lp.items())
+            gmax = max(float(p.grad.abs().max()) for p in lp.values())
+            # relative = max abs diff / max abs reference of that tensor (or of H_K)
+            fwd_rel = fwd / float(np.abs(h_ref).max())
+            gd_rel = max(
+                float(np.abs(grads[n] - p.grad.numpy()).max()) / float(np.abs(p.grad.numpy()).max())
+                for n, p in lp.items()
+            )
+        finally:
+            mx.set_default_device(prev)
+        return {
+            "device": str(dev),
+            "shape_ok": shape_ok,
+            "fwd_max_abs_diff": fwd,
+            "fwd_rel_diff": fwd_rel,
+            "grad_max_abs_diff": gd,
+            "grad_max_abs": gmax,
+            "grad_worst_tensor_rel_diff": gd_rel,
+        }
+
+    @staticmethod
+    def _metal_matmul_probe() -> dict:
+        """Single 64x64 fp32 matmul on Metal GPU and MLX CPU vs float64."""
+        import mlx.core as mx
+
+        rng = np.random.default_rng(0)
+        a = rng.standard_normal((64, 64)).astype(np.float32)
+        b = rng.standard_normal((64, 64)).astype(np.float32)
+        ref = a.astype(np.float64) @ b.astype(np.float64)
+        prev = mx.default_device()
+        out = {}
+        try:
+            for name, dev in (("metal_gpu", mx.gpu), ("mlx_cpu", mx.cpu)):
+                mx.set_default_device(dev)
+                c = np.array(mx.matmul(mx.array(a), mx.array(b))).astype(np.float64)
+                out[name] = float(np.abs(c - ref).max())
+        finally:
+            mx.set_default_device(prev)
+        out["torch_cpu"] = float(np.abs((torch.from_numpy(a) @ torch.from_numpy(b)).double().numpy() - ref).max())
+        return out
+
     def test_mlx_shapes_and_vjp_parity(self) -> None:
+        """MLX Stage 0 vs PyTorch Stage 0.
+
+        (a) Strict parity (< 1e-4 abs) on the MLX **CPU** device: proves the
+            ``stage0_mlx.py`` math and ``mx.vjp`` are the same computation as autograd.
+        (b) If a Metal GPU exists, the same check on the GPU with a documented
+            relative tolerance (< 2%). Apple Silicon Metal fp32 matmul is much less
+            precise than CPU fp32 (see ``mlx_metal_matmul_probe`` and RFC-03), so an
+            absolute 1e-4 bound is not meaningful on the GPU.
+        """
         import stage0_mlx
 
         if not stage0_mlx.MLX_AVAILABLE:
             self.skipTest("mlx not installed (Apple Silicon only)")
-        ids, labels = make_batch(CFG, B, T, 0)
-        s0 = Stage0(CFG, K)
-        st = stage0_mlx.Stage0MLX(CFG, K, {n: p.detach().numpy() for n, p in s0.named_parameters()})
-        h = st.forward(ids.numpy())
-        self.assertEqual(tuple(h.shape), (B, T, CFG.d_model))
-        h_t = s0(ids)
-        fwd = float(np.abs(np.array(h) - h_t.detach().numpy()).max())
-        g = torch.randn(h_t.shape, generator=torch.Generator().manual_seed(0))
-        h_t.backward(g)
-        grads = dict(zip(st.lora_names, (np.array(x) for x in st.grads(ids.numpy(), g.numpy()))))
-        gd = max(float(np.abs(grads[n] - p.grad.numpy()).max()) for n, p in lora_params(s0).items())
-        _report("mlx_vs_torch_stage0", {"fwd_max_abs_diff": fwd, "grad_max_abs_diff": gd})
-        self.assertLess(fwd, 1e-4)
-        self.assertLess(gd, 1e-4)
+        import mlx.core as mx
+
+        cpu = self._mlx_parity_on(stage0_mlx, mx.cpu)
+        out = {"mlx_cpu": cpu}
+        self.assertTrue(cpu["shape_ok"])
+        self.assertLess(cpu["fwd_max_abs_diff"], 1e-4)
+        self.assertLess(cpu["grad_max_abs_diff"], 1e-4)
+
+        if mx.metal.is_available():
+            gpu = self._mlx_parity_on(stage0_mlx, mx.gpu)
+            out["metal_gpu"] = gpu
+            out["metal_gpu_rel_tolerance"] = 0.02
+            out["matmul_probe_64x64_vs_fp64"] = self._metal_matmul_probe()
+            self.assertTrue(gpu["shape_ok"])
+            self.assertLess(gpu["fwd_rel_diff"], 0.02)
+            self.assertLess(gpu["grad_worst_tensor_rel_diff"], 0.02)
+        _report("mlx_vs_torch_stage0", out)
 
 
 # ---------------------------------------------------------------------------
