@@ -45,7 +45,6 @@ from __future__ import annotations
 import json
 import math
 import re
-import sys
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -135,8 +134,30 @@ TOY = ModelSpec(
     note="deterministic toy model (split_lora/toy.py, 6 layers); weights are generated locally, nothing is downloaded",
 )
 
-PRESETS: dict[str, ModelSpec] = {"qwen3.8-27b": QWEN38_27B, "toy": TOY}
-_PRESET_ALIASES = {"qwen3.8-27b": "qwen3.8-27b", "qwen3.8-27b-4bit": "qwen3.8-27b", "qwen38-27b": "qwen3.8-27b", "27b": "qwen3.8-27b", "toy": "toy"}
+def _small_qwen35(name: str, n_layers: int, cuda_repo: str, mlx_repo: str, dl: dict) -> ModelSpec:
+    """Qwen3.5 small models: same hybrid family as the 27B. Download sizes are ``fetch --dry-run`` measurements of the two repos;
+    in-memory sizes use the ratios the 27B preset got from its live run (NF4 on CUDA, 4-bit on MLX, bf16 embeddings)."""
+    cuda_dl, mlx_dl = dl["cuda"], dl["mlx"]  # (per layer, embedding, head) in GB
+    g_cuda, g_mlx, g_emb = 0.258 / 0.7621, 0.1995 / 0.2142, 0.666 / 0.715
+    return ModelSpec(
+        name=name, n_layers=n_layers,
+        layer_gib={"mlx": mlx_dl[0] * g_mlx, "cuda": cuda_dl[0] * g_cuda}, layer_overhead_gib=0.01,
+        embed_gib={"mlx": mlx_dl[1] * g_emb, "cuda": cuda_dl[1] * g_emb}, head_gib={"mlx": mlx_dl[2] * g_emb, "cuda": cuda_dl[2] * g_emb},
+        head_act_gib=0.6, runtime_gib={"mlx": 1.6, "cuda": 2.0},
+        layer_dl_gb={"mlx": mlx_dl[0], "cuda": cuda_dl[0]}, embed_dl_gb={"mlx": mlx_dl[1], "cuda": cuda_dl[1]}, head_dl_gb={"mlx": mlx_dl[2], "cuda": cuda_dl[2]},
+        repos={"mlx": mlx_repo, "cuda": cuda_repo},
+        note=f"{name}: MLX 4-bit (Macs) / NF4 (CUDA); download sizes from fetch dry-runs, memory scaled like the 27B preset (not measured live)",
+    )
+
+
+QWEN35_4B = _small_qwen35("qwen3.5-4b", 32, "Qwen/Qwen3.5-4B", "mlx-community/Qwen3.5-4B-4bit",
+                          {"cuda": (0.2231, 1.271, 1.271), "mlx": (0.0628, 0.358, 0.358)})
+QWEN35_2B = _small_qwen35("qwen3.5-2b", 24, "Qwen/Qwen3.5-2B", "mlx-community/Qwen3.5-2B-4bit",
+                          {"cuda": (0.1144, 1.017, 1.017), "mlx": (0.0322, 0.286, 0.286)})
+
+PRESETS: dict[str, ModelSpec] = {"qwen3.8-27b": QWEN38_27B, "qwen3.5-4b": QWEN35_4B, "qwen3.5-2b": QWEN35_2B, "toy": TOY}
+_PRESET_ALIASES = {"qwen3.8-27b": "qwen3.8-27b", "qwen3.8-27b-4bit": "qwen3.8-27b", "qwen38-27b": "qwen3.8-27b", "27b": "qwen3.8-27b", "toy": "toy",
+                   "4b": "qwen3.5-4b", "2b": "qwen3.5-2b"}
 
 
 def _generic_from_config(name: str, cfg: dict) -> ModelSpec:
@@ -168,14 +189,16 @@ def preset_for(model: str | None) -> ModelSpec | None:
     key = model.strip().lower()
     if key in _PRESET_ALIASES:
         return PRESETS[_PRESET_ALIASES[key]]
-    if "qwen3.8-27b" in key.rstrip("/").split("/")[-1]:  # mlx-community/Qwen3.8-27B-4bit, Qwen/Qwen3.8-27B
-        return QWEN38_27B
+    last = key.rstrip("/").split("/")[-1]
+    for name, spec in PRESETS.items():  # mlx-community/Qwen3.8-27B-4bit, Qwen/Qwen3.5-4B, ...
+        if not spec.toy and name in last:
+            return spec
     return None
 
 
 def resolve_model_spec(model: str | None, toy: bool = False, warn=None) -> ModelSpec:
     """Preset name, a repo id that names a preset (e.g. ``mlx-community/Qwen3.8-27B-4bit``), a local dir
-    with ``config.json`` (generic estimate), or anything else (27B preset with a warning)."""
+    with ``config.json`` (generic estimate). Anything else is an error: guessing another model's layer count gives a wrong cut."""
     if toy:
         return TOY
     if not model:
@@ -188,11 +211,10 @@ def resolve_model_spec(model: str | None, toy: bool = False, warn=None) -> Model
         cfg = json.loads((p / "config.json").read_text())
         meta = p / "split_lora_fetch.json"
         repo = json.loads(meta.read_text()).get("repo", "") if meta.is_file() else ""
-        if repo and "qwen3.8-27b" in repo.lower():
-            return QWEN38_27B
-        return _generic_from_config(str(p), cfg)
-    (warn or (lambda m: print(m, file=sys.stderr)))(f"[split-lora plan] no memory preset for {model!r}; using the qwen3.8-27b numbers (64 layers) as an estimate")
-    return QWEN38_27B
+        known = preset_for(repo)
+        return known if known is not None else _generic_from_config(str(p), cfg)
+    raise PlanError(f"no memory numbers for model {model!r}. Presets: {', '.join(n for n, s in PRESETS.items() if not s.toy)} "
+                    "(or a local dir with config.json from `split-lora fetch`, which gets a generic estimate)")
 
 
 # --------------------------------------------------------------------------- nodes

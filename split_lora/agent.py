@@ -95,6 +95,27 @@ def notify(title: str, message: str) -> None:
         pass
 
 
+def memory_line() -> str | None:
+    """Host RAM (Linux) and per-GPU usage, for the load log: after a silent death this tells an out-of-memory kill from a dropped tunnel."""
+    parts = []
+    try:
+        txt = Path("/proc/meminfo").read_text()
+        total = int(re.search(r"MemTotal:\s+(\d+)", txt).group(1)) / 2**20
+        avail = int(re.search(r"MemAvailable:\s+(\d+)", txt).group(1)) / 2**20
+        parts.append(f"RAM libre {avail:.1f} de {total:.1f} GiB")
+    except Exception:
+        pass
+    torch = sys.modules.get("torch")
+    try:
+        if torch is not None and torch.cuda.is_available():
+            for i in range(torch.cuda.device_count()):
+                free, total = torch.cuda.mem_get_info(i)
+                parts.append(f"GPU{i} usada {(total - free) / 2**30:.1f} de {total / 2**30:.1f} GiB")
+    except Exception:
+        pass
+    return " · ".join(parts) or None
+
+
 def free_accelerator_memory() -> None:
     """gc + MLX/CUDA cache release, only for frameworks this process already imported."""
     gc.collect()
@@ -408,7 +429,21 @@ class ResourceAgent:
             if self._still(lease_id):
                 self.lease["fetch_progress"] = round(max(0.0, min(1.0, frac)), 4)
 
+    def _mem_heartbeat(self, stop: threading.Event, every: float = 15.0) -> None:
+        while not stop.wait(every):
+            line = memory_line()
+            if line and not sys.stderr.isatty():  # notebooks and logs; a terminal has the live panel
+                print(f"  {time.strftime('%H:%M:%S')}  [mem] {line}", file=sys.stderr, flush=True)
+
     def _load(self, lease_id: str, job: dict) -> None:
+        stop = threading.Event()
+        threading.Thread(target=self._mem_heartbeat, args=(stop,), daemon=True, name="split-lora-mem").start()
+        try:
+            self._load_segment(lease_id, job)
+        finally:
+            stop.set()
+
+    def _load_segment(self, lease_id: str, job: dict) -> None:
         try:
             seg = self._build_segment(lease_id, job)
             from .node import StageNode
@@ -439,6 +474,11 @@ class ResourceAgent:
             if toy_mode:
                 return "torch"  # toy on a machine without MLX (CI, Linux): same weights, torch math
             raise RuntimeError("backend mlx requested but mlx is not installed (pip install 'split-lora[mlx]')")
+        if self.backend == "cuda" and not toy_mode:
+            import torch
+
+            if not torch.cuda.is_available():  # a real slice on CPU is float32, unquantized: several times the planned memory and time
+                raise RuntimeError(f"backend cuda, but torch {torch.__version__} sees no GPU on this machine (CPU-only build, or no accelerator enabled)")
         return "torch"
 
     def _build_segment(self, lease_id: str, job: dict):

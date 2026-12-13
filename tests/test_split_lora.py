@@ -759,3 +759,32 @@ def test_setup_saves_the_token_and_commands_read_it(tmp_path, monkeypatch):
     assert cli._token(argparse.Namespace(token="flag-wins")) == "flag-wins"
     assert [cli._peer_url(u) for u in ("mauro-mac.local", "10.0.0.5:9000", "https://x.trycloudflare.com/", "10.110.0.9.local")] == [
         "http://mauro-mac.local:8788", "http://10.0.0.5:9000", "https://x.trycloudflare.com", "http://10.110.0.9:8788"]
+
+
+def test_mlx_linear_attention_trains_on_the_differentiable_path():
+    """mlx_lm picks a Metal kernel without a vjp for these layers in eval mode; training passes must flip them to train mode."""
+    mx = pytest.importorskip("mlx.core")
+    pytest.importorskip("mlx_lm")
+    from mlx_lm.models.cache import ArraysCache
+
+    from split_lora.stages.mlx_backend import MLXLMSegment
+
+    class Linear:
+        is_linear = True
+        training = False
+
+        def __init__(self):
+            self.modes = []
+
+        def train(self, mode=True):
+            self.training = mode
+
+        def __call__(self, h, mask=None, cache=None):
+            self.modes.append(self.training)
+            return h
+
+    layer, h = Linear(), mx.zeros((1, 4, 8))
+    MLXLMSegment._call_layer(None, layer, h, None)  # forward_train / backward / eval_loss: no cache
+    MLXLMSegment._call_layer(None, layer, h, ArraysCache(size=2))  # cached generation keeps the fast kernel
+    MLXLMSegment._call_layer(None, layer, h, None)
+    assert layer.modes == [True, False, True]

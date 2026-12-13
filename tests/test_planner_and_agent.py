@@ -138,8 +138,8 @@ def test_plan_toy_preset_and_parsing():
     assert planner.resolve_model_spec("toy") is TOY and planner.resolve_model_spec(None, toy=True) is TOY
     assert planner.resolve_model_spec("mlx-community/Qwen3.8-27B-4bit") is QWEN38_27B
     assert planner.resolve_model_spec("Qwen/Qwen3.8-27B") is QWEN38_27B
-    warned = []
-    assert planner.resolve_model_spec("someone/unknown-model", warn=warned.append) is QWEN38_27B and warned
+    with pytest.raises(PlanError, match="no memory numbers"):  # was: silently planned with the 27B's 64 layers
+        planner.resolve_model_spec("someone/unknown-model")
     assert [parse_mem(x) for x in ("8", "8G", "8GB", "8gib", " 7.5g ", 6)] == [8, 8, 8, 8, 7.5, 6]
     with pytest.raises(PlanError):
         parse_mem("lots")
@@ -430,3 +430,181 @@ def test_share_panel_renders_every_state(agents):
     wait_for(lambda: ag.lease["status"] == "ready")
     t = text()
     assert "prestando 6 GiB" in t and "capas 3–5 · stage 1" in t and "prestás 6 de 16 GiB" in t
+
+
+# --------------------------------------------------------------------------- pull downloads its own slice while the peers fetch theirs
+class _FakeClient:
+    def __init__(self):
+        self.polls = 0
+
+    def get_json(self, path):
+        assert path.startswith("/lease/status?lease_id=")
+        self.polls += 1
+        return {"status": "ready"}
+
+
+def _fake_peer():
+    from split_lora.pull import Peer
+
+    return Peer("http://x", _FakeClient(), lease_id="abc123")
+
+
+def test_pull_prefetches_its_slice_and_keeps_peer_leases_alive(monkeypatch):
+    import time
+
+    from split_lora import pull, stages
+    from split_lora.ui import UI
+
+    seen = []
+
+    def slow_resolve(model, a, b, quiet=False):
+        seen.append((model, a, b, quiet))
+        time.sleep(0.5)
+        return "/cache/slice"
+
+    monkeypatch.setattr(stages, "resolve_model", slow_resolve)
+    peer = _fake_peer()
+    t, box = pull._prefetch_own_slice("mlx-community/Qwen3.8-27B-4bit", (0, 24))
+    pull._await_prefetch(t, box, [peer], UI(plain=True), every=0.1)
+    assert seen == [("mlx-community/Qwen3.8-27B-4bit", 0, 24, True)] and box["path"] == "/cache/slice"
+    assert peer.client.polls >= 3  # the peer's lease was touched while the download ran
+
+
+def test_pull_reports_a_failed_local_download(monkeypatch):
+    from split_lora import pull, stages
+    from split_lora.ui import UI
+
+    def boom(model, a, b, quiet=False):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(stages, "resolve_model", boom)
+    t, box = pull._prefetch_own_slice("some/repo", (0, 8))
+    with pytest.raises(pull.PullError, match="could not fetch your slice: disk full"):
+        pull._await_prefetch(t, box, [_fake_peer()], UI(plain=True), every=0.05)
+
+
+def test_stage0_source_prefers_the_local_dir_then_the_backend_checkpoint():
+    from split_lora import pull
+
+    assert pull._stage0_source("qwen3.8-27b", "/models/q-0-24", "mlx") == "/models/q-0-24"
+    assert pull._stage0_source("qwen3.8-27b", None, "mlx") == "mlx-community/Qwen3.8-27B-4bit"
+    assert pull._stage0_source("qwen3.8-27b", None, "cuda") == "Qwen/Qwen3.8-27B"
+    assert pull._stage0_source("someone/custom", None, "mlx") == "someone/custom"
+
+
+# --------------------------------------------------------------------------- small Qwen3.5 presets
+def test_small_qwen35_presets_resolve_by_name_and_by_either_repo():
+    for name, layers in (("qwen3.5-4b", 32), ("qwen3.5-2b", 24)):
+        spec = planner.PRESETS[name]
+        assert spec.n_layers == layers
+        for ref in (name, spec.repos["mlx"], spec.repos["cuda"], spec.repos["cuda"].lower()):
+            assert planner.preset_for(ref) is spec
+        assert planner.normalize_backend("mlx") == "mlx" and spec.repo_for("mlx").startswith("mlx-community/") and spec.repo_for("cuda").startswith("Qwen/")
+    assert planner.preset_for("Qwen/Qwen3.8-27B") is QWEN38_27B and planner.preset_for("mlx-community/Qwen3.8-27B-4bit") is QWEN38_27B
+    assert planner.preset_for("4b") is planner.PRESETS["qwen3.5-4b"]
+
+
+def test_small_model_plan_covers_its_own_layer_count_and_fits_a_mac_plus_a_gpu():
+    spec = planner.resolve_model_spec("Qwen/Qwen3.5-4B")
+    plan = plan_slices(spec, [NodeSpec("smoke", 11.0, "mlx"), NodeSpec("kaggle", 24.0, "cuda")], None)
+    assert plan.fits and plan.n_layers == 32
+    assert plan.stages[0].layers[0] == 0 and plan.stages[-1].layers[1] == 32
+    assert plan.stages[0].layers[1] == plan.stages[1].layers[0]
+    assert plan.stages[1].est_download_gb < 6  # a 4B model, not the 27B's tens of GB
+
+
+def test_unknown_model_is_an_error_not_a_silent_27b_plan():
+    with pytest.raises(PlanError, match="no memory numbers for model"):
+        planner.resolve_model_spec("someone/some-llama-9b")
+
+
+# --------------------------------------------------------------------------- a tunnel blip is not a dead peer
+class _FlakyClient:
+    """Fails the first ``fails`` status polls, then answers ``ready``."""
+
+    def __init__(self, fails):
+        self.fails, self.calls = fails, 0
+
+    def get_json(self, path):
+        self.calls += 1
+        if self.calls <= self.fails:
+            raise ConnectionError("HTTP 530: Cloudflare Tunnel error")
+        return {"status": "ready", "granted_mem_gb": 24.0, "fetch_progress": 1.0}
+
+
+def test_pull_rides_out_a_short_outage_of_a_peer():
+    from split_lora import pull
+
+    p = pull.Peer("http://x", _FlakyClient(fails=4), lease_id="abc")
+    seen = []
+    pull._poll([p], lambda q: q.status == "ready", 30, UI(plain=True), lambda: seen.append(p.status) or "", interval=0.01, grace=5.0)
+    assert p.status == "ready" and "reconnecting" in seen and p.down_since is None
+
+
+def test_pull_gives_up_on_a_peer_that_stays_unreachable():
+    from split_lora import pull
+
+    p = pull.Peer("http://x", _FlakyClient(fails=10**9), lease_id="abc")
+    t0 = time.time()
+    with pytest.raises(PullError, match="unreachable for"):
+        pull._poll([p], lambda q: q.status == "ready", 30, UI(plain=True), lambda: "", interval=0.01, grace=0.3)
+    assert 0.3 <= time.time() - t0 < 5
+
+
+def test_memory_line_never_raises():
+    from split_lora.agent import memory_line
+
+    line = memory_line()
+    assert line is None or "GiB" in line
+
+
+# --------------------------------------------------------------------------- nodes: who is in the pool
+def test_nodes_lists_the_pool_remembers_it_and_flags_a_dead_peer(tmp_path, monkeypatch, capsys):
+    from split_lora import cli, config
+
+    monkeypatch.setenv("SPLIT_LORA_CONFIG", str(tmp_path / "config.json"))
+    monkeypatch.setenv("SPLIT_LORA_TOKEN", TOKEN)
+    a = ResourceAgent("mauro-mac", 8.0, "mlx", TOKEN, "127.0.0.1", 0, hw_mem_gb=16.0, notify_fn=lambda *x: None).start()
+    b = ResourceAgent("kaggle-smoke", 24.0, "cuda", TOKEN, "127.0.0.1", 0, hw_mem_gb=31.3, notify_fn=lambda *x: None).start()
+    try:
+        cli.main(["nodes", a.url(), b.url(), "--json"])
+        nodes = json.loads(capsys.readouterr().out)["nodes"]
+        assert [n["name"] for n in nodes[1:]] == ["mauro-mac", "kaggle-smoke"] and nodes[0]["url"] is None
+        assert [n["state"] for n in nodes[1:]] == ["idle", "idle"] and all(n["ok"] for n in nodes)
+        assert config.load()["peers"] == [a.url(), b.url()]  # remembered, in chain order
+        cli.main(["nodes", "--plain"])  # no arguments: the saved list
+        out = capsys.readouterr().out
+        assert "3 de 3 conectados" in out and "mauro-mac" in out and "kaggle-smoke" in out
+    finally:
+        b.stop()
+    try:
+        with pytest.raises(SystemExit):
+            cli.main(["nodes", "--json"])
+        nodes = json.loads(capsys.readouterr().out)["nodes"]
+        assert [n["ok"] for n in nodes] == [True, True, False]
+        cli.main(["nodes", "--forget"])
+        assert "peers" not in config.load()
+    finally:
+        a.stop()
+
+
+# --------------------------------------------------------------------------- a "cuda" node without a GPU must say so
+def test_share_refuses_backend_cuda_without_a_gpu(monkeypatch):
+    from split_lora import cli
+
+    monkeypatch.setattr(cli.shutil, "which", lambda name: None)
+    with pytest.raises(SystemExit, match="no NVIDIA GPU"):
+        cli.main(["share", "--backend", "cuda", "--token", TOKEN, "--port", "0"])
+
+
+def test_cuda_agent_will_not_load_a_real_slice_on_cpu(monkeypatch):
+    import torch
+
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+    ag = ResourceAgent("kaggle", 24.0, "cuda", TOKEN, "127.0.0.1", 0, hw_mem_gb=31.3, notify_fn=lambda *x: None)
+    try:
+        assert ag._segment_backend(toy_mode=True) == "torch"  # the toy may run anywhere
+        with pytest.raises(RuntimeError, match="sees no GPU"):
+            ag._segment_backend(toy_mode=False)
+    finally:
+        ag.httpd.server_close()
