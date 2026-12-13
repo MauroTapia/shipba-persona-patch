@@ -586,3 +586,25 @@ def test_nodes_lists_the_pool_remembers_it_and_flags_a_dead_peer(tmp_path, monke
         assert "peers" not in config.load()
     finally:
         a.stop()
+
+
+# --------------------------------------------------------------------------- a "cuda" node without a GPU must say so
+def test_share_refuses_backend_cuda_without_a_gpu(monkeypatch):
+    from split_lora import cli
+
+    monkeypatch.setattr(cli.shutil, "which", lambda name: None)
+    with pytest.raises(SystemExit, match="no NVIDIA GPU"):
+        cli.main(["share", "--backend", "cuda", "--token", TOKEN, "--port", "0"])
+
+
+def test_cuda_agent_will_not_load_a_real_slice_on_cpu(monkeypatch):
+    import torch
+
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+    ag = ResourceAgent("kaggle", 24.0, "cuda", TOKEN, "127.0.0.1", 0, hw_mem_gb=31.3, notify_fn=lambda *x: None)
+    try:
+        assert ag._segment_backend(toy_mode=True) == "torch"  # the toy may run anywhere
+        with pytest.raises(RuntimeError, match="sees no GPU"):
+            ag._segment_backend(toy_mode=False)
+    finally:
+        ag.httpd.server_close()

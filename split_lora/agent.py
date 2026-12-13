@@ -474,6 +474,11 @@ class ResourceAgent:
             if toy_mode:
                 return "torch"  # toy on a machine without MLX (CI, Linux): same weights, torch math
             raise RuntimeError("backend mlx requested but mlx is not installed (pip install 'split-lora[mlx]')")
+        if self.backend == "cuda" and not toy_mode:
+            import torch
+
+            if not torch.cuda.is_available():  # a real slice on CPU is float32, unquantized: several times the planned memory and time
+                raise RuntimeError(f"backend cuda, but torch {torch.__version__} sees no GPU on this machine (CPU-only build, or no accelerator enabled)")
         return "torch"
 
     def _build_segment(self, lease_id: str, job: dict):

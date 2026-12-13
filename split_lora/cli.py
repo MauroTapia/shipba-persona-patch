@@ -575,6 +575,9 @@ def cmd_agent(a: argparse.Namespace) -> None:
 
     tok = _token(a)
     ui = UI(plain=a.plain)
+    if a.backend == "cuda" and shutil.which("nvidia-smi") is None:
+        raise SystemExit("--backend cuda, but this machine shows no NVIDIA GPU (nvidia-smi not found). On Kaggle: Settings -> Accelerator -> GPU T4 x2, restart the session and check with !nvidia-smi. "
+                         "To donate CPU memory on purpose, pass --backend cpu.")
     name, mem = _my_name(a.name), _my_mem(a.max_mem, a.backend)
     try:
         ag = ResourceAgent(name, mem, a.backend, tok, a.host, a.port, model_cache=a.model_cache, auto_approve=a.auto_approve, save_dir=a.save_dir,
