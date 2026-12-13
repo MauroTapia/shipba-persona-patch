@@ -402,14 +402,18 @@ def cmd_nodes(a: argparse.Namespace) -> None:
         ui.line("Lista de nodos borrada.")
         return
     given = [_peer_url(u) for u in a.peer]
-    peers = given or cfg.get("peers") or []
-    if not peers:
-        raise SystemExit("no nodes known yet. Name them once, in chain order: `ayni nodes mauro-mac.local https://xyz.trycloudflare.com`")
     tok = _token(a)
     backend = _default_mem_backend()
     while True:
+        peers, lost, reg_err = _group_peers(tok, given or cfg.get("peers") or [])
+        if not peers and not lost:
+            raise SystemExit("nobody in the group yet: on each machine that lends memory run `ayni share` (it shows up here by itself), "
+                             "or name machines by hand: `ayni nodes mauro-mac.local`" + (f"\n({reg_err})" if reg_err else ""))
         me = {"name": _my_name(None), "url": None, "ok": True, "backend": backend, "max_mem_gb": _my_mem(None, backend), "state": "coordinador"}
         nodes = [me]
+        for c in lost:  # announced, but none of its addresses answers from here
+            nodes.append({"name": c.get("name"), "url": (c.get("urls") or ["?"])[0], "ok": False,
+                          "error": "anunciada, pero no responde desde acá (¿otra red? que use `ayni share --tunnel`)"})
         for url in peers:
             t0 = time.perf_counter()
             try:
@@ -426,7 +430,8 @@ def cmd_nodes(a: argparse.Namespace) -> None:
             for n in nodes:
                 addr = _short_addr(n["url"]) if n["url"] else "esta máquina"
                 if not n["ok"]:
-                    rows.append(["[red]●[/red]", "?", ui.esc(addr), "", "", f"[red]sin respuesta: {ui.esc(n['error'])}[/red]", "", ""])
+                    err = f"[red]sin respuesta: {ui.esc(n['error'])}[/red]"
+                    rows.append(["[red]●[/red]", ui.esc(n.get("name") or "?"), ui.esc(addr), "", "", err, "", ""])
                     continue
                 ls = (n.get("lease") or {}) if n.get("state") != "idle" else {}  # an idle node keeps its last lease on record: not work
                 lay = ls.get("assigned_layers")
@@ -442,6 +447,8 @@ def cmd_nodes(a: argparse.Namespace) -> None:
                         r[1] = r[2]
                 cols, rows = cols[:2] + cols[3:], [r[:2] + r[3:] for r in rows]
             ui.table(f"ayni nodes · {up} de {len(nodes)} conectados · {total:g} GiB en total", cols, rows)
+            if reg_err:
+                ui.line(f"[yellow]Registro del grupo no disponible ({ui.esc(reg_err)}): solo se ven las máquinas guardadas a mano.[/yellow]")
         if given and cfg.get("peers") != given:
             cfg["peers"] = given
             config.save(cfg)
@@ -455,6 +462,42 @@ def cmd_nodes(a: argparse.Namespace) -> None:
             time.sleep(a.watch)
         except KeyboardInterrupt:
             return
+
+
+def _group_peers(tok: str, saved: list[str]) -> tuple[list[str], list[dict], str]:
+    """Peers to ask, in chain order: the ones saved by hand, then every machine announced in the group
+    registry that answers on one of its addresses (ADR-006).
+
+    Returns (urls, unreachable registry cards, registry error or "")."""
+    from . import registry
+    from .transport import Client
+
+    cfg = config.load()
+    endpoint = registry.url(cfg)
+    if not endpoint:
+        return list(saved), [], ""
+    try:
+        cards = registry.list_nodes(endpoint, tok)
+    except registry.RegistryError as exc:
+        return list(saved), [], str(exc)
+    mine = cfg.get("node_id")
+    out, lost = list(saved), []
+    for c in cards:
+        if c.get("id") == mine:
+            continue
+        urls = [u.rstrip("/") for u in c.get("urls") or []]
+        if any(u in out for u in urls):
+            continue
+        for u in urls:
+            try:
+                Client(u, tok, timeout=4, retries=0).get_json("/agent/info")
+                out.append(u)
+                break
+            except Exception:
+                continue
+        else:
+            lost.append(c)
+    return out, lost, ""
 
 
 # --------------------------------------------------------------------------- agent
@@ -620,6 +663,14 @@ def cmd_agent(a: argparse.Namespace) -> None:
         bar = "=" * 72
         print(f"\n{bar}\n  Agent {name} public URL:  {url}\n  coordinator uses:  ayni pull {url}\n{bar}\n", flush=True)
         ui.json({"tunnel_url": url})
+    announcer = _start_announcer(a, ag, tok, name, ([tunnel.url] if tunnel and getattr(tunnel, "url", None) else []) + lan, ui)
+
+    def _on_term(*_):  # closing the tab or `kill` must also leave the group list and free the port
+        raise KeyboardInterrupt
+
+    signal.signal(signal.SIGTERM, _on_term)
+    if hasattr(signal, "SIGHUP"):
+        signal.signal(signal.SIGHUP, _on_term)
     from . import menubar, popup
 
     use_popup = a.popup and not a.auto_approve and popup.available()
@@ -633,17 +684,44 @@ def cmd_agent(a: argparse.Namespace) -> None:
         if tui:
             from .share_tui import run as run_tui
 
-            run_tui(ag, ui, (lan or [gadget[:-3]])[0], use_popup)
+            run_tui(ag, ui, (([tunnel.url] if tunnel and getattr(tunnel, "url", None) else []) + lan or [gadget[:-3]])[0], use_popup)
         else:
             _watch_agent(ag, ui, prompt, use_popup)
     except (KeyboardInterrupt, EOFError):
         pass
     finally:
+        if announcer is not None:
+            announcer.stop()  # leave the group list right away instead of waiting for the 90 s expiry
         if bar_proc is not None:
             bar_proc.terminate()
         if tunnel:
             tunnel.stop()
         ag.stop()
+
+
+def _start_announcer(a: argparse.Namespace, ag, tok: str, name: str, urls: list[str], ui: UI):
+    """Publish this machine in the group registry (ADR-006) so `ayni nodes` lists it without typing addresses."""
+    from . import registry
+
+    cfg = config.load()
+    endpoint = None if getattr(a, "no_registry", False) else registry.url(cfg)
+    if not endpoint or not urls:
+        return None
+    nid = registry.node_id(cfg, config.save)
+
+    def card() -> dict:
+        return {"id": nid, "name": name[:64], "urls": urls[:4], "backend": a.backend, "max_mem_gb": float(ag.max_mem_gb),
+                "hw_mem_gb": ag.hw_mem_gb, "state": ag.current_state(), "version": __version__}
+
+    def on_change(ok: bool, err: str) -> None:
+        if ok:
+            ui.line("  [dim]Anunciada en el registro del grupo: quien tenga la clave la ve con `ayni nodes`.[/dim]")
+        else:
+            ui.line(f"  [yellow]Registro del grupo no disponible ({ui.esc(err)}); igual te pueden pedir con la dirección de arriba.[/yellow]")
+
+    ann = registry.Announcer(endpoint, tok, card, on_change=on_change)
+    ann.beat()  # first one in the foreground, so its message lands before the panel takes the screen
+    return ann.start()
 
 
 # --------------------------------------------------------------------------- plan
@@ -737,11 +815,12 @@ def cmd_run(a: argparse.Namespace) -> None:
     from .transport import Client
 
     ui = UI()
-    peers = config.load().get("peers") or []
+    peers, _lost, _err = _group_peers(_token(argparse.Namespace(token=None)), config.load().get("peers") or [])
     if not peers:
-        raise SystemExit("the pool is empty. Load it once, in chain order: `ayni nodes mauro-mac.local https://xyz.trycloudflare.com` (each one runs `ayni share`)")
+        raise SystemExit("nobody to ask: on each machine that lends memory run `ayni share` (it joins the group by itself), "
+                         "then `ayni nodes` here to see them. Or name one by hand: `ayni nodes mauro-mac.local`")
     model = a.model.strip().lower()
-    argv = ["pull"]
+    argv = ["pull", *peers]
     if model == "toy":
         argv += ["--toy", "--steps", str(a.steps or 10)] + (["--prompt", a.prompt] if a.prompt else [])
     else:
@@ -795,9 +874,9 @@ def cmd_pull(a: argparse.Namespace) -> None:
     ui = UI(plain=a.plain)
     peers = [_peer_url(u) for u in [*a.peer, *(a.peers or "").split(",")] if u.strip()]
     if not peers:
-        peers = config.load().get("peers") or []  # saved by `ayni nodes <machine> ...`
+        peers, _lost, _err = _group_peers(tok, config.load().get("peers") or [])  # saved by hand + announced in the group registry
         if peers:
-            ui.line(f"[dim]Nodos guardados, en orden de cadena: {', '.join(p.split('://', 1)[-1] for p in peers)}[/dim]")
+            ui.line(f"[dim]Nodos del grupo, en orden de cadena: {', '.join(p.split('://', 1)[-1] for p in peers)}[/dim]")
     if not peers:
         raise SystemExit("who do we ask? e.g. `ayni pull mauro-mac.local https://xyz.trycloudflare.com` (chain order; each one runs `ayni share`)")
     backend = a.my_backend or _default_mem_backend()
@@ -1066,6 +1145,7 @@ def _add_agent_args(ag: argparse.ArgumentParser) -> None:
     ag.add_argument("--no-tui", action="store_true", help="line-by-line output instead of the live terminal panel")
     ag.add_argument("--no-menubar", action="store_true", help="macOS: don't show the menu bar icon")
     ag.add_argument("--popup", action="store_true", help="macOS: also ask with a native dialog when a request arrives")
+    ag.add_argument("--no-registry", action="store_true", help="don't announce this machine in the group registry (ADR-006)")
     ag.add_argument("--lease-ttl", type=float, default=600.0,
                     help="seconds without activity from the requester (status polls, steps) before a lease expires and the memory is freed; 0 = never")
     ag.add_argument("--open-gadget", action="store_true", help="macOS: open the Gadget in the browser")
