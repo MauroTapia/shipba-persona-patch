@@ -1,4 +1,4 @@
-"""Coordinator side of a resource pull (``split-lora pull``).
+"""Coordinator side of a resource pull (``ayni pull``).
 
 1. ``GET /agent/info`` on every peer (memory they offer, backend).
 2. The planner proposes slices; stage 0 is this machine with ``--my-mem``.
@@ -213,7 +213,7 @@ def run_pull(
             p.status, p.granted = s["status"], s.get("granted_mem_gb")
         waiting = [p.name for p in ps if p.status != "approved"]
         if waiting:
-            ui.line(f"[yellow]Esperando que acepten:[/yellow] [bold]{', '.join(waiting)}[/bold] (en su terminal de `split-lora share` o en su Gadget; {approve_timeout:.0f} s de espera)")
+            ui.line(f"[yellow]Esperando que acepten:[/yellow] [bold]{', '.join(waiting)}[/bold] (en su terminal de `ayni share` o en su Gadget; {approve_timeout:.0f} s de espera)")
         _poll(ps, lambda p: p.status == "approved", approve_timeout, ui, lambda: _peer_table(ui, ps, proposed, "Resource pull · pidiendo memoria"), poll_interval)
 
         # 4 · final plan with granted memory, commit last -> first

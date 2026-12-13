@@ -608,3 +608,45 @@ def test_cuda_agent_will_not_load_a_real_slice_on_cpu(monkeypatch):
             ag._segment_backend(toy_mode=False)
     finally:
         ag.httpd.server_close()
+
+
+# --------------------------------------------------------------------------- ayni run: everything filled in
+def test_run_reuses_a_slice_already_downloaded_when_the_cut_still_fits():
+    from split_lora import cli
+
+    spec = planner.PRESETS["qwen3.5-4b"]
+    nodes = [NodeSpec("smoke", 11.0, "mlx"), NodeSpec("k1", 24.0, "cuda"), NodeSpec("k2", 24.0, "cuda")]
+    base = plan_slices(spec, nodes).cuts
+    cuts = cli._cuts_reusing_cache(spec, nodes, [11])
+    assert cuts[0] == 11 and len(cuts) == len(base) and cuts == sorted(set(cuts)) and cuts[-1] < 32
+    assert plan_slices(spec, nodes, cuts).fits
+    assert cli._cuts_reusing_cache(spec, nodes, []) is None  # nothing cached: the planner decides
+    tiny = [NodeSpec("smoke", 2.0, "mlx"), NodeSpec("k1", 24.0, "cuda")]
+    assert cli._cuts_reusing_cache(planner.PRESETS["qwen3.8-27b"], tiny, [60]) is None  # a cached slice too big for this machine
+
+
+def test_run_builds_the_pull_for_the_saved_pool(tmp_path, monkeypatch, capsys):
+    from split_lora import cli, config
+
+    monkeypatch.setenv("SPLIT_LORA_CONFIG", str(tmp_path / "config.json"))
+    monkeypatch.setenv("SPLIT_LORA_TOKEN", TOKEN)
+    with pytest.raises(SystemExit, match="the pool is empty"):
+        cli.main(["run"])
+    ag = ResourceAgent("kaggle", 24.0, "cuda", TOKEN, "127.0.0.1", 0, hw_mem_gb=30.0, auto_approve=True, notify_fn=lambda *x: None).start()
+    try:
+        config.save({"peers": [ag.url()]})
+        cli.main(["run"])  # toy by default
+        out = capsys.readouterr().out
+        assert "ayni pull --toy --steps 10 --prompt hola" in out and "Held-out loss" in out
+        with pytest.raises(SystemExit, match="unknown model"):
+            cli.main(["run", "gpt-9"])
+    finally:
+        ag.stop()
+
+
+def test_help_is_a_guide_with_the_short_commands():
+    from split_lora import cli
+
+    text = cli.build_parser().format_help()
+    for line in ("ayni setup", "ayni share", "ayni nodes", "ayni run 4b", "ayni rehearse"):
+        assert line in text

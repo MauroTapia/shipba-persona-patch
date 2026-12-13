@@ -1,4 +1,4 @@
-"""Native macOS approval dialog for ``split-lora share``.
+"""Native macOS approval dialog for ``ayni share``.
 
 ``osascript`` (always on a Mac, no extra dependency) shows a dialog on top of every window:
 what is being asked, a field with the GiB to give, and **Rechazar** / **Aceptar** buttons.

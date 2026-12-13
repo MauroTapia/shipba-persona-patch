@@ -1,4 +1,4 @@
-"""Terminal panel for ``split-lora share``: the Gadget, in the terminal.
+"""Terminal panel for ``ayni share``: the Gadget, in the terminal.
 
 One live panel (rich, already a dependency) with the agent's state, the memory donated, the
 current lease (who, model, layers, download progress, steps served) and the last events.
@@ -79,7 +79,7 @@ def render(st: dict, sel_gb: float | None, addr: str, note: str = "", now: float
     lent = float(ls.get("granted_mem_gb") or 0) if ls.get("status") in ACTIVE else 0.0
     who = L.get("requester", "?")
 
-    parts: list = [Text.assemble(("split-lora share", f"bold {INK}"), (f"   {info['name']} · {info['backend']} · {_gb(hw)} GB", DIM)), Text("")]
+    parts: list = [Text.assemble(("ayni share", f"bold {INK}"), (f"   {info['name']} · {info['backend']} · {_gb(hw)} GB", DIM)), Text("")]
 
     def keys(*pairs):
         t = Text("  ")

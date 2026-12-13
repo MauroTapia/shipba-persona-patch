@@ -2,7 +2,7 @@
 
 Units: memory budgets and peaks are **GiB** (2**30 bytes; ``8G`` means 8 GiB of the
 node's RAM/VRAM donated to the job). Downloads are **GB** (10**9 bytes), the unit
-Hugging Face and ``split-lora fetch --dry-run`` report.
+Hugging Face and ``ayni fetch --dry-run`` report.
 
 Cost model of one stage holding layers ``[a, b)`` on a node with backend ``be``::
 
@@ -21,7 +21,7 @@ fewer layers than their raw budget alone would suggest.
 
 The numbers of the ``qwen3.8-27b`` preset come from files in this repo:
 
-* MLX 4-bit (``mlx-community/Qwen3.8-27B-4bit``), ``split-lora fetch --dry-run``
+* MLX 4-bit (``mlx-community/Qwen3.8-27B-4bit``), ``ayni fetch --dry-run``
   (``tests/results/fetch_dryrun_qwen38_27b.json``): layers 21:42 = 4.498 GB -> 0.2142 GB
   per layer (0.1995 GiB); 0:21 = 5.213 GB -> embedding 0.715 GB (0.666 GiB); 0:32 =
   7.566 GB checks out (32 x 0.2142 + 0.715). lm_head (untied, same shape, also 4-bit)
@@ -214,7 +214,7 @@ def resolve_model_spec(model: str | None, toy: bool = False, warn=None) -> Model
         known = preset_for(repo)
         return known if known is not None else _generic_from_config(str(p), cfg)
     raise PlanError(f"no memory numbers for model {model!r}. Presets: {', '.join(n for n, s in PRESETS.items() if not s.toy)} "
-                    "(or a local dir with config.json from `split-lora fetch`, which gets a generic estimate)")
+                    "(or a local dir with config.json from `ayni fetch`, which gets a generic estimate)")
 
 
 # --------------------------------------------------------------------------- nodes

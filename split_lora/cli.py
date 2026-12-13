@@ -33,7 +33,7 @@ def _log(obj: dict) -> None:
 def _token(a: argparse.Namespace) -> str:
     tok = a.token or os.environ.get("SPLIT_LORA_TOKEN") or config.load().get("token")
     if not tok:
-        raise SystemExit("no token on this machine. Run `split-lora setup` (first machine) or `split-lora setup --token <the shared token>` (the others).")
+        raise SystemExit("no token on this machine. Run `ayni setup` (first machine) or `ayni setup --token <the shared token>` (the others).")
     return tok
 
 
@@ -74,7 +74,7 @@ def _add_model_args(p: argparse.ArgumentParser) -> None:
     g.add_argument("--layers", required=True, help="layer slice A:B owned by this stage (B exclusive), e.g. 0:21")
     g.add_argument("--backend", choices=("mlx", "torch"), default=None, help="default: mlx on Apple Silicon, else torch")
     src = g.add_mutually_exclusive_group(required=True)
-    src.add_argument("--model", help="local dir (from `split-lora fetch`) or HF repo id (auto-fetches only this slice)")
+    src.add_argument("--model", help="local dir (from `ayni fetch`) or HF repo id (auto-fetches only this slice)")
     src.add_argument("--toy", action="store_true", help="deterministic toy model (no download; for smoke tests)")
     g.add_argument("--toy-n-layers", type=int, default=6)
     g.add_argument("--toy-seed", type=int, default=1234)
@@ -116,12 +116,12 @@ def cmd_setup(a: argparse.Namespace) -> None:
         cfg["mem"] = planner.parse_mem(a.mem)
     where_ = config.save(cfg)
     ui = UI()
-    ui.line(f"[bold]split-lora setup[/bold] · {ui.esc(cfg['name'])}" + (f" · dona hasta {cfg['mem']:g} GiB" if cfg.get("mem") else ""))
+    ui.line(f"[bold]ayni setup[/bold] · {ui.esc(cfg['name'])}" + (f" · dona hasta {cfg['mem']:g} GiB" if cfg.get("mem") else ""))
     ui.line(f"  Guardado en {ui.esc(where_)} (solo lo lee tu usuario).")
     ui.line(("  Token nuevo. " if made else "  ") + "En cada una de las otras máquinas, una sola vez:")
-    ui.line(f"    [cyan]split-lora setup --token {ui.esc(cfg['token'])}[/cyan]")
+    ui.line(f"    [cyan]ayni setup --token {ui.esc(cfg['token'])}[/cyan]")
     ui.line("  Pasalo por un canal privado: quien lo tiene puede pedirle memoria a estas máquinas.")
-    ui.line("  Después:  [cyan]split-lora share[/cyan] (dar memoria)   ·   [cyan]split-lora pull <máquina> …[/cyan] (pedirla)")
+    ui.line("  Después:  [cyan]ayni share[/cyan] (dar memoria)   ·   [cyan]ayni pull <máquina> …[/cyan] (pedirla)")
 
 
 # --------------------------------------------------------------------------- serve
@@ -152,7 +152,7 @@ def cmd_serve(a: argparse.Namespace) -> None:
     ui = UI(mode=a.log)
     tok = _token(a)
     if a.stage < 1:
-        raise SystemExit("serve runs stages >= 1; stage 0 is `split-lora train`/`generate`")
+        raise SystemExit("serve runs stages >= 1; stage 0 is `ayni train`/`generate`")
     if a.last and a.next_url:
         raise SystemExit("--last and --next-url are exclusive")
     name = a.name or platform.node().split(".")[0]
@@ -395,7 +395,7 @@ def cmd_nodes(a: argparse.Namespace) -> None:
     given = [_peer_url(u) for u in a.peer]
     peers = given or cfg.get("peers") or []
     if not peers:
-        raise SystemExit("no nodes known yet. Name them once, in chain order: `split-lora nodes mauro-mac.local https://xyz.trycloudflare.com`")
+        raise SystemExit("no nodes known yet. Name them once, in chain order: `ayni nodes mauro-mac.local https://xyz.trycloudflare.com`")
     tok = _token(a)
     backend = _default_mem_backend()
     while True:
@@ -426,12 +426,12 @@ def cmd_nodes(a: argparse.Namespace) -> None:
                              ui.esc(work), f"{n['rtt_ms']:.0f} ms" if "rtt_ms" in n else ""])
             up = sum(n["ok"] for n in nodes)
             total = sum(float(n.get("max_mem_gb") or 0) for n in nodes if n["ok"])
-            ui.table(f"split-lora nodes · {up} de {len(nodes)} conectados · {total:g} GiB en total", ["", "Nodo", "Dirección", "Backend", "Ofrece", "Estado", "Trabajando para", "Ping"], rows)
+            ui.table(f"ayni nodes · {up} de {len(nodes)} conectados · {total:g} GiB en total", ["", "Nodo", "Dirección", "Backend", "Ofrece", "Estado", "Trabajando para", "Ping"], rows)
         if given and cfg.get("peers") != given:
             cfg["peers"] = given
             config.save(cfg)
             if not a.json:
-                ui.line("[dim]Guardados en este orden: `split-lora pull` sin máquinas les pide a estos nodos.[/dim]")
+                ui.line("[dim]Guardados en este orden: `ayni pull` sin máquinas les pide a estos nodos.[/dim]")
         if not a.watch:
             if not all(n["ok"] for n in nodes):
                 raise SystemExit(1)
@@ -583,13 +583,13 @@ def cmd_agent(a: argparse.Namespace) -> None:
         ag = ResourceAgent(name, mem, a.backend, tok, a.host, a.port, model_cache=a.model_cache, auto_approve=a.auto_approve, save_dir=a.save_dir,
                            lease_ttl_s=a.lease_ttl).start()
     except OSError as exc:
-        raise SystemExit(f"cannot listen on port {a.port} ({exc}). Is another `split-lora share` running here? Use --port.") from None
+        raise SystemExit(f"cannot listen on port {a.port} ({exc}). Is another `ayni share` running here? Use --port.") from None
     gadget = f"http://127.0.0.1:{ag.port}/ui"
     lan = _lan_addresses(ag.port) if a.host in ("0.0.0.0", "") else [f"http://{a.host}:{ag.port}"]
     prompt = not a.auto_approve and sys.stdin.isatty()
     how = "automática" if a.auto_approve else ("acá mismo, en esta terminal (o en el Gadget)" if prompt else "desde el Gadget")
-    ui.line(f"[bold]split-lora share[/bold] · [bold]{ui.esc(name)}[/bold] · {a.backend} · dona hasta [bold]{mem:g} GiB[/bold]" + (f" de {ag.hw_mem_gb:g}" if ag.hw_mem_gb else ""))
-    ui.line(f"  Para pedirle memoria a esta máquina:  [cyan]split-lora pull {ui.esc((lan or [gadget[:-3]])[0])}[/cyan]")
+    ui.line(f"[bold]ayni share[/bold] · [bold]{ui.esc(name)}[/bold] · {a.backend} · dona hasta [bold]{mem:g} GiB[/bold]" + (f" de {ag.hw_mem_gb:g}" if ag.hw_mem_gb else ""))
+    ui.line(f"  Para pedirle memoria a esta máquina:  [cyan]ayni pull {ui.esc((lan or [gadget[:-3]])[0])}[/cyan]")
     for alt in lan[1:]:
         ui.line(f"  [dim]o por IP: {ui.esc(alt)}[/dim]")
     ui.line(f"  Aprobación {how} · Gadget: {gadget}")
@@ -603,7 +603,7 @@ def cmd_agent(a: argparse.Namespace) -> None:
         tunnel = Tunnel(ag.port)
         url = tunnel.start()
         bar = "=" * 72
-        print(f"\n{bar}\n  Agent {name} public URL:  {url}\n  coordinator uses:  split-lora pull {url}\n{bar}\n", flush=True)
+        print(f"\n{bar}\n  Agent {name} public URL:  {url}\n  coordinator uses:  ayni pull {url}\n{bar}\n", flush=True)
         ui.json({"tunnel_url": url})
     from . import menubar, popup
 
@@ -661,7 +661,7 @@ def cmd_plan(a: argparse.Namespace) -> None:
     if a.json:
         print(json.dumps(plan.to_dict(), indent=1))
     else:
-        t = plan_table(ui, plan, f"split-lora plan · {plan.model}")
+        t = plan_table(ui, plan, f"ayni plan · {plan.model}")
         if ui.rich:
             ui.console.print(t)
         else:
@@ -669,6 +669,95 @@ def cmd_plan(a: argparse.Namespace) -> None:
     if not plan.fits:
         print(plan.diagnostic(), file=sys.stderr)
         raise SystemExit(1)
+
+
+# --------------------------------------------------------------------------- run
+def _example_data(train: str | None, held: str | None) -> tuple[str, str]:
+    """The JSON task that ships in the repo, unless the caller names its own files."""
+    from pathlib import Path
+
+    if train:
+        return train, held or ""
+    for root in (Path.cwd(), Path(__file__).resolve().parent.parent):
+        t, h = root / "examples" / "json_task_train.jsonl", root / "examples" / "json_task_heldout.jsonl"
+        if t.is_file():
+            return str(t), str(h) if h.is_file() else ""
+    raise SystemExit("no training data: pass --data file.jsonl (lines: {'prompt','completion'}), or run from the repo, which has examples/")
+
+
+def _cached_first_cuts(repo: str) -> list[int]:
+    """K of every complete ``layers_0_K`` slice of this repo already in the local cache."""
+    from . import fetch
+
+    out = []
+    for d in fetch.default_dir(repo, 0, 1).parent.glob("layers_0_*"):
+        if (d / "split_lora_fetch.json").is_file() and not list(d.glob("*.part")):
+            out.append(int(d.name.rsplit("_", 1)[-1]))
+    return sorted(out)
+
+
+def _cuts_reusing_cache(spec, nodes: list, cached: list[int]) -> list[int] | None:
+    """The planner's cut, moved so stage 0 ends where a slice it already has ends; None if no such cut fits."""
+    from . import planner
+
+    base = planner.plan_slices(spec, nodes).cuts
+    if not base or not cached:
+        return None
+    L = spec.n_layers
+    for k in sorted(cached, key=lambda k: abs(k - base[0])):
+        if not 0 < k < L:
+            continue
+        cuts = [k] + [round(k + (c - base[0]) * (L - k) / (L - base[0])) for c in base[1:]]
+        if cuts != sorted(set(cuts)) or cuts[-1] >= L:
+            continue
+        if cuts == base or planner.plan_slices(spec, nodes, cuts).fits:
+            return cuts
+    return None
+
+
+def cmd_run(a: argparse.Namespace) -> None:
+    """The short way to ask: the saved pool, this machine's memory, the example data and the cut are all filled in."""
+    from . import planner
+    from .agent import detect_hw_mem_gb
+    from .transport import Client
+
+    ui = UI()
+    peers = config.load().get("peers") or []
+    if not peers:
+        raise SystemExit("the pool is empty. Load it once, in chain order: `ayni nodes mauro-mac.local https://xyz.trycloudflare.com` (each one runs `ayni share`)")
+    model = a.model.strip().lower()
+    argv = ["pull"]
+    if model == "toy":
+        argv += ["--toy", "--steps", str(a.steps or 10), "--prompt", a.prompt or "hola"]
+    else:
+        spec = planner.preset_for(model)
+        if spec is None or spec.toy:
+            raise SystemExit(f"unknown model {a.model!r}. Use: toy, 2b, 4b, 27b")
+        backend = _default_mem_backend()
+        hw = detect_hw_mem_gb(backend)
+        mem = planner.parse_mem(str(a.mem or config.load().get("mem") or (max(1, int(hw * 0.7)) if hw else 8)))
+        train, held = _example_data(a.data, a.eval_data)
+        argv += ["--model", spec.name, "--my-mem", f"{mem:g}", "--train-data", train, "--steps", str(a.steps or 5), "--grad-accum", "2"]
+        if held:
+            argv += ["--eval-data", held]
+        if a.prompt:
+            argv += ["--prompt", a.prompt]
+        if not a.fresh_cut:
+            try:
+                tok = _token(argparse.Namespace(token=None))
+                nodes = [planner.NodeSpec(_my_name(None), mem, planner.normalize_backend(backend))]
+                for url in peers:
+                    info = Client(url, tok, timeout=10, retries=1).get_json("/agent/info")
+                    nodes.append(planner.NodeSpec(info.get("name") or url, float(info["max_mem_gb"]), planner.normalize_backend(info.get("backend", "mlx")), url))
+                cuts = _cuts_reusing_cache(spec, nodes, _cached_first_cuts(spec.repo_for(backend)))
+            except Exception:
+                cuts = None  # pull reports an unreachable peer properly
+            if cuts:
+                argv += ["--cuts", ",".join(map(str, cuts))]
+                ui.line(f"[dim]Reusando el tramo 0:{cuts[0]} que esta máquina ya tiene bajado.[/dim]")
+    ui.line("[dim]≡ ayni " + ui.esc(" ".join(argv)) + "[/dim]")
+    ns = build_parser().parse_args(argv)
+    ns.fn(ns)
 
 
 # --------------------------------------------------------------------------- pull
@@ -691,11 +780,11 @@ def cmd_pull(a: argparse.Namespace) -> None:
     ui = UI(plain=a.plain)
     peers = [_peer_url(u) for u in [*a.peer, *(a.peers or "").split(",")] if u.strip()]
     if not peers:
-        peers = config.load().get("peers") or []  # saved by `split-lora nodes <machine> ...`
+        peers = config.load().get("peers") or []  # saved by `ayni nodes <machine> ...`
         if peers:
             ui.line(f"[dim]Nodos guardados, en orden de cadena: {', '.join(p.split('://', 1)[-1] for p in peers)}[/dim]")
     if not peers:
-        raise SystemExit("who do we ask? e.g. `split-lora pull mauro-mac.local https://xyz.trycloudflare.com` (chain order; each one runs `split-lora share`)")
+        raise SystemExit("who do we ask? e.g. `ayni pull mauro-mac.local https://xyz.trycloudflare.com` (chain order; each one runs `ayni share`)")
     backend = a.my_backend or _default_mem_backend()
     if not a.toy and not a.train_data and not a.prompt:
         ui.line("[dim]Sin --train-data / --prompt / --toy: solo reparto y montaje de tramos.[/dim]")
@@ -727,7 +816,7 @@ LAUNCHER_URL = "https://raw.githubusercontent.com/MauroTapia/shipba-persona-patc
 
 
 RUNBOOK_TOKEN = "export SPLIT_LORA_TOKEN=<TOKEN>   # same on every machine"
-RUNBOOK_SETUP = "split-lora setup --token <TOKEN>   # once; the first machine runs plain `split-lora setup` and gets the token"
+RUNBOOK_SETUP = "ayni setup --token <TOKEN>   # once; the first machine runs plain `ayni setup` and gets the token"
 
 
 def _runbook_manual(pre: dict, cuts: list[str], names: list[str], urls: list) -> list[dict]:
@@ -738,30 +827,30 @@ def _runbook_manual(pre: dict, cuts: list[str], names: list[str], urls: list) ->
     last = len(cuts) - 1
     src = "--toy" if toy_mode else ""
     kag = [f"!wget -q {LAUNCHER_URL}", f"!SPLIT_LORA_TOKEN=<TOKEN> python serve_last_stage.py --stage {last} --layers {cuts[last]} --name {names[last]}" + (" --toy" if toy_mode else "")]
-    alt = f"split-lora serve --stage {last} --layers {cuts[last]} --last {src or '--model ' + pre['gpu_model']} --backend torch --tunnel --name {names[last]}".replace("  ", " ")
+    alt = f"ayni serve --stage {last} --layers {cuts[last]} --last {src or '--model ' + pre['gpu_model']} --backend torch --tunnel --name {names[last]}".replace("  ", " ")
     steps.append({"machine": names[last], "role": f"stage {last} · last (loss + backward) · GPU, PyTorch", "start": "first", "commands": kag,
                   "note": f"prints 'Stage {last} public URL: https://….trycloudflare.com' → that is --gpu-url. Any Linux+CUDA box instead of Kaggle: {alt}"})
     for i in range(last - 1, 0, -1):
         mdl = "--toy" if toy_mode else f"--model ~/models/q-{cuts[i].replace(':', '-')}"
         cmds = [tok]
         if not toy_mode:
-            cmds.append(f"split-lora fetch --repo {pre['mac_model']} --layers {cuts[i]} --out ~/models/q-{cuts[i].replace(':', '-')}   # before the venue")
-        cmds += ["caffeinate -dims &", f"split-lora serve --stage {i} --layers {cuts[i]} {mdl} --backend mlx --next-url {urls[i + 1]} --wire fp16 --name {names[i]}"]
+            cmds.append(f"ayni fetch --repo {pre['mac_model']} --layers {cuts[i]} --out ~/models/q-{cuts[i].replace(':', '-')}   # before the venue")
+        cmds += ["caffeinate -dims &", f"ayni serve --stage {i} --layers {cuts[i]} {mdl} --backend mlx --next-url {urls[i + 1]} --wire fp16 --name {names[i]}"]
         steps.append({"machine": names[i], "role": f"stage {i} · middle relay · Mac, MLX", "start": f"after {names[i + 1]} prints its URL", "commands": cmds,
                       "note": f"prints its LAN URL; stage {i - 1} uses it as --next-url (if Wi-Fi isolates clients, add --tunnel)"})
     mdl0 = "--toy" if toy_mode else f"--model ~/models/q-{cuts[0].replace(':', '-')}"
     cmds = [tok]
     if not toy_mode:
-        cmds.append(f"split-lora fetch --repo {pre['mac_model']} --layers {cuts[0]} --out ~/models/q-{cuts[0].replace(':', '-')}   # before the venue")
+        cmds.append(f"ayni fetch --repo {pre['mac_model']} --layers {cuts[0]} --out ~/models/q-{cuts[0].replace(':', '-')}   # before the venue")
     data = "" if toy_mode else " --data examples/json_task_train.jsonl --eval-data examples/json_task_heldout.jsonl --demo-eval 1 --save-adapters ~/adapters"
     train_args = "--steps 30 --grad-accum 2" if toy_mode else "--steps 20 --grad-accum 4 --lr 2e-4 --schedule cosine --warmup 3"
     cmds += [
         "caffeinate -dims &",
-        f"split-lora status --next-url {urls[1]}            # whole chain green?",
-        f"split-lora train --layers {cuts[0]} {mdl0} --backend mlx --next-url {urls[1]} --wire fp16 --name {names[0]} {train_args}{data}",
+        f"ayni status --next-url {urls[1]}            # whole chain green?",
+        f"ayni train --layers {cuts[0]} {mdl0} --backend mlx --next-url {urls[1]} --wire fp16 --name {names[0]} {train_args}{data}",
     ]
     steps.append({"machine": names[0], "role": "stage 0 · head (data, embedding, drives the chain) · Mac, MLX", "start": "last", "commands": cmds,
-                  "note": "Ctrl-C once stops cleanly after the current step (eval + save still run). Side screen: split-lora status --watch 2"})
+                  "note": "Ctrl-C once stops cleanly after the current step (eval + save still run). Side screen: ayni status --watch 2"})
     return steps
 
 
@@ -776,19 +865,19 @@ def _runbook_pull(pre: dict, cuts: list[str], names: list[str], urls: list, mac_
     for i in range(last - 1, 0, -1):
         cache = "" if toy_mode else " --model-cache ~/models"
         steps.append({"machine": names[i], "role": "peer · Mac agent, MLX, standby", "start": "any time before the pull",
-                      "commands": [RUNBOOK_SETUP, "caffeinate -dims &", f"split-lora share --name {names[i]} --mem {mac_mem}{cache}"],
+                      "commands": [RUNBOOK_SETUP, "caffeinate -dims &", f"ayni share --name {names[i]} --mem {mac_mem}{cache}"],
                       "note": f"the request shows up in that terminal (and as a notification): Enter accepts. Gadget, to revoke: http://127.0.0.1:{DEFAULT_PORT}/ui"})
     if toy_mode:
-        pull = f"split-lora pull {peers} --my-mem {mac_mem} --my-name {names[0]} --toy --steps 10 --prompt hola --release-after"
+        pull = f"ayni pull {peers} --my-mem {mac_mem} --my-name {names[0]} --toy --steps 10 --prompt hola --release-after"
     else:
         inner = ",".join(c.split(":")[0] for c in cuts[1:])
-        pull = (f"split-lora pull {peers} --my-mem {mac_mem} --my-name {names[0]} --model qwen3.8-27b --wire fp16 --cuts {inner} "
+        pull = (f"ayni pull {peers} --my-mem {mac_mem} --my-name {names[0]} --model qwen3.8-27b --wire fp16 --cuts {inner} "
                 "--train-data examples/json_task_train.jsonl --eval-data examples/json_task_heldout.jsonl "
                 "--steps 20 --grad-accum 4 --lr 2e-4 --schedule cosine --warmup 3 --save-adapters ~/adapters "
                 "--prompt $'Hoy es 2026-12-13 (domingo).\\nMensaje: recordame pagarle a Juli $12.000 el viernes a las 18\\nJSON:'")
-    cmds = [RUNBOOK_SETUP, "caffeinate -dims &", f"split-lora plan --peers {','.join(urls[1:])} --my-mem {mac_mem} --my-backend mlx" + (" --toy" if toy_mode else "") + "   # does it fit?", pull]
+    cmds = [RUNBOOK_SETUP, "caffeinate -dims &", f"ayni plan --peers {','.join(urls[1:])} --my-mem {mac_mem} --my-backend mlx" + (" --toy" if toy_mode else "") + "   # does it fit?", pull]
     steps.append({"machine": names[0], "role": "coordinator · stage 0 (data, embedding, drives the chain) · Mac, MLX", "start": "last", "commands": cmds,
-                  "note": "--cuts reuses the slices already fetched; drop it to let the planner cut by granted memory. Side screen once it trains: split-lora status --next-url " + urls[1] + " --watch 2"})
+                  "note": "--cuts reuses the slices already fetched; drop it to let the planner cut by granted memory. Side screen once it trains: ayni status --next-url " + urls[1] + " --watch 2"})
     return steps
 
 
@@ -956,7 +1045,7 @@ def _add_agent_args(ag: argparse.ArgumentParser) -> None:
     ag.add_argument("--host", default="0.0.0.0")
     ag.add_argument("--max-mem", "--mem", dest="max_mem", default=None, help="max GiB to donate (default: `setup --mem`, else half of this machine's memory)")
     ag.add_argument("--backend", choices=("mlx", "cuda", "torch", "cpu"), default="mlx" if platform.system() == "Darwin" else "cuda")
-    ag.add_argument("--model-cache", default=None, help="dir with slices from `split-lora fetch` (reused if layers match; else fetched here)")
+    ag.add_argument("--model-cache", default=None, help="dir with slices from `ayni fetch` (reused if layers match; else fetched here)")
     ag.add_argument("--save-dir", default="adapters", help="where this stage saves adapters when stage 0 asks")
     ag.add_argument("--auto-approve", action="store_true", help="approve every pull with min(requested, --max-mem)")
     ag.add_argument("--no-tui", action="store_true", help="line-by-line output instead of the live terminal panel")
@@ -971,14 +1060,44 @@ def _add_agent_args(ag: argparse.ArgumentParser) -> None:
     ag.set_defaults(fn=cmd_agent)
 
 
+HELP = """\
+ayni · entrená un modelo entre varias máquinas que se prestan memoria
+
+  Primera vez, una vez por máquina
+    ayni setup                 guarda el token compartido y te da el comando para las otras máquinas
+
+  Dar memoria
+    ayni share                 esta máquina queda esperando pedidos; los aceptás con Enter
+
+  Pedir y entrenar
+    ayni nodes <máquina> ...   carga el pool una vez (nombre.local, IP o URL); después alcanza con: ayni nodes
+    ayni run                   prueba de segundos con el modelo de juguete, sin descargar nada
+    ayni run 4b                entrena Qwen3.5-4B entre todas las máquinas del pool
+    ayni run 27b               entrena Qwen3.8-27B (también: 2b)
+
+  Sin red
+    ayni rehearse              toda la cadena en esta máquina, para ensayar
+
+  `ayni run` completa solo el pool guardado, la memoria, los datos de ejemplo y el corte de capas.
+  Control fino: pull, plan, status, serve, train, generate, runbook, fetch, doctor  ->  ayni <comando> --help
+"""
+
+
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(
-        prog="split-lora",
-        description="Train one LoRA across machines that each hold a slice of layers (Macs with MLX, GPUs with PyTorch).",
-        epilog="Start here: `split-lora setup` once per machine, `split-lora share` on the ones that give memory, `split-lora pull <machine> ...` on the one that asks. `split-lora rehearse` runs a whole chain locally.",
-    )
+    p = argparse.ArgumentParser(prog="ayni", usage="ayni <comando> [opciones]")
+    p.format_help = lambda: HELP  # the guide above instead of argparse's flat list of every subcommand
     p.add_argument("--version", action="version", version=__version__)
-    sub = p.add_subparsers(dest="cmd", required=True)
+    sub = p.add_subparsers(dest="cmd", required=True, metavar="<comando>")
+
+    ru = sub.add_parser("run", help="ask the saved pool and train: toy (default), 2b, 4b or 27b; everything else is filled in")
+    ru.add_argument("model", nargs="?", default="toy", help="toy | 2b | 4b | 27b (default: toy)")
+    ru.add_argument("--steps", type=int, default=None, help="optimizer steps (default: 10 toy, 5 real)")
+    ru.add_argument("--prompt", default=None, help="also generate with this prompt on the same cut after training")
+    ru.add_argument("--mem", default=None, help="GiB this machine puts in (default: `setup --mem`, else 70%% of its memory)")
+    ru.add_argument("--data", default=None, help="train JSONL (default: the repo's examples/json_task_train.jsonl)")
+    ru.add_argument("--eval-data", default=None, help="held-out JSONL (default: examples/json_task_heldout.jsonl)")
+    ru.add_argument("--fresh-cut", action="store_true", help="let the planner cut from scratch instead of reusing a slice already downloaded here")
+    ru.set_defaults(fn=cmd_run)
 
     s = sub.add_parser("serve", help="run stage N >= 1: middle relay (with --next-url) or last stage (loss + backward)")
     s.add_argument("--stage", type=int, required=True)
@@ -1146,7 +1265,7 @@ def main(argv: list[str] | None = None) -> None:
         from .transport import AuthError, RemoteError
 
         if isinstance(exc, (AuthError, RemoteError, ConnectionError, TimeoutError)):
-            raise SystemExit(f"split-lora {a.cmd}: {exc}") from None
+            raise SystemExit(f"ayni {a.cmd}: {exc}") from None
         raise
 
 

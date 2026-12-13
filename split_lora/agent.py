@@ -10,7 +10,7 @@ No model is loaded until a lease is committed. On commit the agent builds the
 assigned slice (toy: instantly; real: ``--model-cache`` if the slice is already
 there, else ``split_lora.fetch`` downloads only those layers with HTTP Range)
 and mounts the regular stage endpoints (``/health``, ``/step``, ``/forward``,
-``/admin``, same code as ``split-lora serve``) on the same port.
+``/admin``, same code as ``ayni serve``) on the same port.
 
 Auth:
 * Remote endpoints (``/agent/info``, ``/lease/*`` and the stage endpoints) require
@@ -352,7 +352,7 @@ class ResourceAgent:
             if self.auto_approve:
                 self._approve_locked(lease_id, min(requested, self.max_mem_gb), by="auto")
         if not self.auto_approve:
-            self.notify_fn("Split-LoRA · pedido de memoria", f"{requester} pide {requested:g} GB para {model}. Aceptalo desde el ícono de la barra de menú, la terminal de split-lora share o el Gadget.")
+            self.notify_fn("Split-LoRA · pedido de memoria", f"{requester} pide {requested:g} GB para {model}. Aceptalo desde el ícono de la barra de menú, la terminal de ayni share o el Gadget.")
         return self.lease_status(lease_id)
 
     def _approve_locked(self, lease_id: str, granted: float, by: str) -> None:

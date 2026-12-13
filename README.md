@@ -37,8 +37,21 @@ Este repo es también el second brain del proyecto (ver [Second brain](#second-b
 | 2 procesos en Kaggle T4x2, Qwen3.8-27B, 64 capas, corte K=32, tarea held-out | Corrido en vivo (spike `split_lora_qwen27b_gen`). Números abajo. |
 | Este paquete en CUDA + bitsandbytes NF4 | **Sin correr.** El camino (`HFTorchSegment`) se probó en CPU fp32; el cargado NF4 + `device_map` sale del kernel que sí corrió. |
 | Este paquete con `mlx-community/Qwen3.8-27B-4bit` real | **Sin correr.** Probado con una conversión 4-bit de `mlx_lm` de un Qwen3.5 chiquito (mismo código de arquitectura). |
-| `split-lora fetch --dry-run` contra Hugging Face real | Corrido (solo headers). Ver números. |
+| `ayni fetch --dry-run` contra Hugging Face real | Corrido (solo headers). Ver números. |
 | Resource pull (`agent` + `plan` + `pull` + Gadget) | **Probado en CPU con toy** (3 nodos, HTTP real). Sin correr con el 27B ni en una Mac real. |
+
+## Ayni en cuatro comandos
+
+La herramienta se llama **ayni** (el comando `split-lora` sigue funcionando como alias). `ayni --help` muestra esta misma guía.
+
+```bash
+ayni setup                 # una vez por máquina: guarda el token y te da el comando para las otras
+ayni share                 # dar memoria: queda esperando pedidos, se aceptan con Enter
+ayni nodes <máquina> ...   # pedir: cargar el pool una vez (nombre.local, IP o URL de túnel)
+ayni run 4b                # entrenar Qwen3.5-4B entre todas las máquinas del pool (toy · 2b · 4b · 27b)
+```
+
+`ayni run` completa solo el pool guardado, la memoria de esta máquina, los datos de ejemplo y el corte de capas (reusa un tramo ya bajado si entra). `ayni run` a secas corre el modelo de juguete en segundos. El control fino sigue en `ayni pull`, `ayni plan`, etc.
 
 ## Instalar
 
@@ -49,35 +62,35 @@ uv tool install --python 3.12 "split-lora[mlx] @ git+https://github.com/MauroTap
 uv tool update-shell       # si `split-lora` no aparece en una terminal nueva
 # actualizar a lo último de main (reinstala siempre; `uv tool upgrade` puede decir "Nothing to upgrade" y quedarse en el commit viejo):
 uv tool install --force --reinstall --python 3.12 "split-lora[mlx] @ git+https://github.com/MauroTapia/shipba-persona-patch@main"
-split-lora nodes --help    # si este comando existe, quedó la versión nueva
+ayni nodes --help    # si este comando existe, quedó la versión nueva
 # Linux / Kaggle con GPU
 pip install "split-lora[cuda] @ git+https://github.com/MauroTapia/shipba-persona-patch@main"
 # desarrollo (CPU)
 pip install torch --index-url https://download.pytorch.org/whl/cpu && pip install -e ".[dev]" && pip install "mlx[cpu]" mlx-lm
-split-lora doctor          # mlx / torch / cuda / cloudflared, y ping a --next-url
+ayni doctor          # mlx / torch / cuda / cloudflared, y ping a --next-url
 ```
 
-Instala desde `main`. Después de actualizar, cortar y volver a levantar `split-lora share`: un proceso que ya corre sigue con el código viejo. `split-lora rehearse` simula el stage de GPU con PyTorch: para usarlo en una Mac, instalar con `split-lora[mlx,dev]`. `caffeinate` no busca en el PATH: usar `caffeinate -dims ~/.local/bin/split-lora share` (o `caffeinate -dims &` aparte). Para el túnel: `brew install cloudflared` (Mac) o el binario de GitHub en Linux (el launcher de Kaggle lo baja solo).
+Instala desde `main`. Después de actualizar, cortar y volver a levantar `ayni share`: un proceso que ya corre sigue con el código viejo. `ayni rehearse` simula el stage de GPU con PyTorch: para usarlo en una Mac, instalar con `split-lora[mlx,dev]`. `caffeinate` no busca en el PATH: usar `caffeinate -dims ~/.local/bin/ayni share` (o `caffeinate -dims &` aparte). Para el túnel: `brew install cloudflared` (Mac) o el binario de GitHub en Linux (el launcher de Kaggle lo baja solo).
 
 ## CLI
 
 | Comando | Qué hace |
 | --- | --- |
-| `split-lora serve --stage N --layers A:B --token T [--next-url URL] [--tunnel] [--model DIR_O_REPO \| --toy] [--backend mlx\|torch] [--last] [--port 8788] [--wire fp16]` | Stage ≥ 1. Con `--next-url` es relay del medio; sin él es el último (loss + backward). `--tunnel` abre un quick tunnel de cloudflared e imprime la URL. |
-| `split-lora train --stage 0 --layers 0:K --next-url URL --token T --data train.jsonl [--eval-data held.jsonl] [--steps] [--grad-accum] [--lr] [--schedule cosine --warmup 3] [--save-adapters DIR]` | Stage 0: datos, embedding, capas `0:K`, maneja la cadena. Al final cada stage guarda su tramo en su propia máquina. |
-| `split-lora fetch --repo R --layers A:B [--out DIR] [--dry-run]` | Baja con HTTP Range **solo** los tensores del tramo (+ embed si `A=0`, + norm/lm_head si `B` es la última). `HF_TOKEN` si el repo es gated. |
-| `split-lora generate --layers 0:K --next-url URL --token T --prompt "..." [--load-adapters DIR] [--no-cache]` | Greedy partido en la cadena, con KV cache por stage (`--no-cache` recalcula todo; mismo resultado, más lento). |
-| `split-lora doctor [--next-url URL --token T]` | Backends disponibles y `/health` de toda la cadena hacia adelante. |
-| `split-lora setup [--token T] [--name N] [--mem 8]` | Una vez por máquina: guarda el token compartido (y el nombre) en `~/.config/split-lora/config.json`, fuera del repo. La primera máquina lo genera; las demás corren `setup --token <ese>`. Después ningún comando necesita `--token`. |
-| `split-lora nodes [máquina …] [--watch 2]` | Todos los nodos del pool: quién está conectado, qué ofrece, para quién trabaja y el ping. Las máquinas que le pasás quedan guardadas en orden de cadena, y `pull` sin máquinas les pide a esas. |
-| `split-lora share [--mem 8] [--model-cache DIR] [--auto-approve] [--tunnel]` | **Dar:** queda esperando pedidos y pregunta en la misma terminal En la terminal muestra un panel en vivo (estado, memoria donada, tramo, pasos): sin pedido, `+`/`-` cambian cuánto ofrecés; con un pedido, `+`/`-` cambian cuánto le das, `a` acepta y `n` rechaza; `r` revoca, `q` sale; Enter no hace nada. El panel muestra la última tecla recibida. Para fijar la oferta al arrancar: `share --mem 12` (o `setup --mem 12`, que queda guardado). En Mac suma un ícono en la barra de menú (`SL ◌` / `SL ⚠ 8G` / `SL ● 8G`) desde el que también se acepta, rechaza o revoca, y una notificación cuando llega un pedido. `--popup` agrega un diálogo nativo; `--no-tui`, `--no-menubar` los apagan. Es `agent` con defaults; el Gadget sigue disponible para revocar. |
-| `split-lora pull mauro-mac.local https://x.trycloudflare.com [--toy \| --train-data F] [--prompt "..."]` | **Pedir:** las máquinas van en orden de cadena, como argumentos. Avisa a quién le falta aceptar. |
-| `split-lora agent --name N --max-mem 8 --backend mlx\|cuda [--auto-approve] [--model-cache DIR] [--open-gadget] [--tunnel]` | Peer en standby que dona memoria. Gadget en `http://127.0.0.1:PORT/ui`. Al aceptar un pedido monta el tramo asignado en el mismo puerto. |
-| `split-lora plan --model qwen3.8-27b --nodes "smoke:8G:mlx,mauro:8G:mlx,kaggle:24G:cuda" [--peers URLs --my-mem 8] [--cuts 21,42] [--json]` | Auto-slicer por memoria: capas por nodo, descarga y pico estimados. Sale con código 1 si no entra (dice qué nodo y cuántos GiB faltan). |
-| `split-lora pull --peers URL1,URL2 --my-mem 8 [--toy \| --model M --train-data F] [--prompt "..."] [--keep-leases]` | Coordinador: pide memoria, espera el OK en cada Gadget, re-planifica con lo concedido, monta la cadena, entrena y genera en el mismo corte. Al terminar (o con Ctrl-C) libera los tramos; `--keep-leases` los deja montados hasta el `--lease-ttl` de cada peer. |
-| `split-lora runbook [--flow manual\|pull] [--preset qwen27b-3node\|qwen27b-2node\|toy-3node\|toy-2node] [--relay-host H] [--gpu-url URL] [--cut ...] [--names ...]` | Imprime el comando de cada máquina, en el orden en que tienen que arrancar: `manual` = `serve`/`train` con capas fijas, `pull` = agents + coordinador. Valida que el corte encadene. |
-| `split-lora status [--next-url URL] [--watch 2]` | Tabla de la cadena: máquina, backend, capas, pasos aplicados, salteados, memoria. `--watch` para la pantalla de costado. |
-| `split-lora rehearse [--steps 30]` | La cadena de 3 stages entera en esta máquina con el modelo toy (último en torch, medio en MLX). Ensayo y fallback offline. |
+| `ayni serve --stage N --layers A:B --token T [--next-url URL] [--tunnel] [--model DIR_O_REPO \| --toy] [--backend mlx\|torch] [--last] [--port 8788] [--wire fp16]` | Stage ≥ 1. Con `--next-url` es relay del medio; sin él es el último (loss + backward). `--tunnel` abre un quick tunnel de cloudflared e imprime la URL. |
+| `ayni train --stage 0 --layers 0:K --next-url URL --token T --data train.jsonl [--eval-data held.jsonl] [--steps] [--grad-accum] [--lr] [--schedule cosine --warmup 3] [--save-adapters DIR]` | Stage 0: datos, embedding, capas `0:K`, maneja la cadena. Al final cada stage guarda su tramo en su propia máquina. |
+| `ayni fetch --repo R --layers A:B [--out DIR] [--dry-run]` | Baja con HTTP Range **solo** los tensores del tramo (+ embed si `A=0`, + norm/lm_head si `B` es la última). `HF_TOKEN` si el repo es gated. |
+| `ayni generate --layers 0:K --next-url URL --token T --prompt "..." [--load-adapters DIR] [--no-cache]` | Greedy partido en la cadena, con KV cache por stage (`--no-cache` recalcula todo; mismo resultado, más lento). |
+| `ayni doctor [--next-url URL --token T]` | Backends disponibles y `/health` de toda la cadena hacia adelante. |
+| `ayni setup [--token T] [--name N] [--mem 8]` | Una vez por máquina: guarda el token compartido (y el nombre) en `~/.config/split-lora/config.json`, fuera del repo. La primera máquina lo genera; las demás corren `setup --token <ese>`. Después ningún comando necesita `--token`. |
+| `ayni nodes [máquina …] [--watch 2]` | Todos los nodos del pool: quién está conectado, qué ofrece, para quién trabaja y el ping. Las máquinas que le pasás quedan guardadas en orden de cadena, y `pull` sin máquinas les pide a esas. |
+| `ayni share [--mem 8] [--model-cache DIR] [--auto-approve] [--tunnel]` | **Dar:** queda esperando pedidos y pregunta en la misma terminal En la terminal muestra un panel en vivo (estado, memoria donada, tramo, pasos): sin pedido, `+`/`-` cambian cuánto ofrecés; con un pedido, `+`/`-` cambian cuánto le das, `a` acepta y `n` rechaza; `r` revoca, `q` sale; Enter no hace nada. El panel muestra la última tecla recibida. Para fijar la oferta al arrancar: `share --mem 12` (o `setup --mem 12`, que queda guardado). En Mac suma un ícono en la barra de menú (`SL ◌` / `SL ⚠ 8G` / `SL ● 8G`) desde el que también se acepta, rechaza o revoca, y una notificación cuando llega un pedido. `--popup` agrega un diálogo nativo; `--no-tui`, `--no-menubar` los apagan. Es `agent` con defaults; el Gadget sigue disponible para revocar. |
+| `ayni pull mauro-mac.local https://x.trycloudflare.com [--toy \| --train-data F] [--prompt "..."]` | **Pedir:** las máquinas van en orden de cadena, como argumentos. Avisa a quién le falta aceptar. |
+| `ayni agent --name N --max-mem 8 --backend mlx\|cuda [--auto-approve] [--model-cache DIR] [--open-gadget] [--tunnel]` | Peer en standby que dona memoria. Gadget en `http://127.0.0.1:PORT/ui`. Al aceptar un pedido monta el tramo asignado en el mismo puerto. |
+| `ayni plan --model qwen3.8-27b --nodes "smoke:8G:mlx,mauro:8G:mlx,kaggle:24G:cuda" [--peers URLs --my-mem 8] [--cuts 21,42] [--json]` | Auto-slicer por memoria: capas por nodo, descarga y pico estimados. Sale con código 1 si no entra (dice qué nodo y cuántos GiB faltan). |
+| `ayni pull --peers URL1,URL2 --my-mem 8 [--toy \| --model M --train-data F] [--prompt "..."] [--keep-leases]` | Coordinador: pide memoria, espera el OK en cada Gadget, re-planifica con lo concedido, monta la cadena, entrena y genera en el mismo corte. Al terminar (o con Ctrl-C) libera los tramos; `--keep-leases` los deja montados hasta el `--lease-ttl` de cada peer. |
+| `ayni runbook [--flow manual\|pull] [--preset qwen27b-3node\|qwen27b-2node\|toy-3node\|toy-2node] [--relay-host H] [--gpu-url URL] [--cut ...] [--names ...]` | Imprime el comando de cada máquina, en el orden en que tienen que arrancar: `manual` = `serve`/`train` con capas fijas, `pull` = agents + coordinador. Valida que el corte encadene. |
+| `ayni status [--next-url URL] [--watch 2]` | Tabla de la cadena: máquina, backend, capas, pasos aplicados, salteados, memoria. `--watch` para la pantalla de costado. |
+| `ayni rehearse [--steps 30]` | La cadena de 3 stages entera en esta máquina con el modelo toy (último en torch, medio en MLX). Ensayo y fallback offline. |
 
 Para la demo: `--name` en `serve`/`train`/`agent` pone la etiqueta de cada máquina en todas las salidas; `--log pretty` (default en una terminal) muestra una línea por paso con el cómputo de cada máquina y la red por separado, y `--log json` (default en pipes) deja la salida de siempre. `train --demo-eval 1` (o `--demo-prompt "..."`) genera antes y después de entrenar por la cadena; Ctrl-C una vez termina el paso en curso en todos los stages y después evalúa y guarda. `SPLIT_LORA_NEXT_URL` evita repetir `--next-url`. Guion: [`docs/quickstart-3node-venue.md`](docs/quickstart-3node-venue.md#demo-en-vivo).
 
@@ -96,11 +109,11 @@ Qué acceso das al prestar, qué no y qué riesgos quedan: [`docs/seguridad-pres
 **Toy primero (segundos, no baja nada):**
 ```bash
 # Mac de Mauro (peer): agent + Gadget
-split-lora agent --name mauro-mac --port 8788 --max-mem 8 --backend mlx --open-gadget
+ayni agent --name mauro-mac --port 8788 --max-mem 8 --backend mlx --open-gadget
 
 # Mac de Smoke (coordinador, Stage 0)
-split-lora plan --toy --nodes "smoke:8G:mlx,mauro:8G:mlx"
-split-lora pull --peers http://mauro-mac.local:8788 --my-mem 8 --my-name smoke --toy --steps 10 --prompt hola --release-after
+ayni plan --toy --nodes "smoke:8G:mlx,mauro:8G:mlx"
+ayni pull --peers http://mauro-mac.local:8788 --my-mem 8 --my-name smoke --toy --steps 10 --prompt hola --release-after
 #   -> en el Gadget de Mauro: INCOMING PULL REQUEST · mover el slider · Aceptar
 ```
 
@@ -108,11 +121,11 @@ split-lora pull --peers http://mauro-mac.local:8788 --my-mem 8 --my-name smoke -
 ```bash
 # Mauro (reusa slices de ~/models si coinciden las capas; si no, baja solo su tramo)
 sudo sysctl iogpu.wired_limit_mb=12288      # techo de Metal en 16 GB
-split-lora agent --name mauro-mac --max-mem 11 --backend mlx --model-cache ~/models --open-gadget
+ayni agent --name mauro-mac --max-mem 11 --backend mlx --model-cache ~/models --open-gadget
 
 # Smoke
-split-lora plan --model qwen3.8-27b --nodes "smoke:11G:mlx,mauro:11G:mlx"
-split-lora pull --peers http://mauro-mac.local:8788 --my-mem 11 --my-name smoke --model qwen3.8-27b --wire fp16 \
+ayni plan --model qwen3.8-27b --nodes "smoke:11G:mlx,mauro:11G:mlx"
+ayni pull --peers http://mauro-mac.local:8788 --my-mem 11 --my-name smoke --model qwen3.8-27b --wire fp16 \
   --train-data examples/json_task_train.jsonl --eval-data examples/json_task_heldout.jsonl \
   --steps 20 --grad-accum 4 --lr 2e-4 --schedule cosine --warmup 3 --save-adapters ~/adapters \
   --prompt $'Hoy es 2026-12-13 (domingo).\nMensaje: recordame pagarle a Juli $12.000 el viernes a las 18\nJSON:' --max-new-tokens 64
@@ -141,23 +154,23 @@ python -c "import secrets;print(secrets.token_urlsafe(16))"
 **2 · Mac de Mauro (Stage 1, relay):**
 ```bash
 export SPLIT_LORA_TOKEN=<TOKEN>
-split-lora fetch --repo mlx-community/Qwen3.8-27B-4bit --layers 21:42 --out ~/models/q38-21-42
-split-lora serve --stage 1 --layers 21:42 --model ~/models/q38-21-42 --backend mlx \
+ayni fetch --repo mlx-community/Qwen3.8-27B-4bit --layers 21:42 --out ~/models/q38-21-42
+ayni serve --stage 1 --layers 21:42 --model ~/models/q38-21-42 --backend mlx \
   --next-url https://<kaggle>.trycloudflare.com --port 8788 --wire fp16
 ```
 
 **3 · Mac de Smoke (Stage 0, entrena):**
 ```bash
 export SPLIT_LORA_TOKEN=<TOKEN>
-split-lora fetch --repo mlx-community/Qwen3.8-27B-4bit --layers 0:21 --out ~/models/q38-0-21
-split-lora doctor --next-url http://<mauro>.local:8788
-split-lora train --stage 0 --layers 0:21 --model ~/models/q38-0-21 --backend mlx \
+ayni fetch --repo mlx-community/Qwen3.8-27B-4bit --layers 0:21 --out ~/models/q38-0-21
+ayni doctor --next-url http://<mauro>.local:8788
+ayni train --stage 0 --layers 0:21 --model ~/models/q38-0-21 --backend mlx \
   --next-url http://<mauro>.local:8788 --wire fp16 \
   --data examples/json_task_train.jsonl --eval-data examples/json_task_heldout.jsonl \
   --steps 20 --grad-accum 4 --lr 2e-4 --schedule cosine --warmup 3 --save-adapters ~/adapters
 ```
 
-**Fallback 2 nodos** (Mac → Kaggle): Kaggle `python serve_last_stage.py --stage 1 --layers 32:64`; Mac `split-lora train --layers 0:32 --model <fetch 0:32> --next-url https://<kaggle>.trycloudflare.com ...`.
+**Fallback 2 nodos** (Mac → Kaggle): Kaggle `python serve_last_stage.py --stage 1 --layers 32:64`; Mac `ayni train --layers 0:32 --model <fetch 0:32> --next-url https://<kaggle>.trycloudflare.com ...`.
 
 ## Números medidos
 
@@ -180,7 +193,7 @@ Todo sale de archivos del repo o de los tests de esta rama. Nada estimado.
 
 Además: guardar/recargar adapters da loss idéntica (diff 0.0) y misma generación; token incorrecto → 401; capas que no encajan → 409; `generate` partido (con y sin KV cache) = `generate` sin partir.
 
-**`split-lora fetch --dry-run` contra Hugging Face** (13/12/2026, solo headers; `tests/results/fetch_dryrun_qwen38_27b.json`):
+**`ayni fetch --dry-run` contra Hugging Face** (13/12/2026, solo headers; `tests/results/fetch_dryrun_qwen38_27b.json`):
 
 | Repo | Capas | Tensores | GB a bajar | GB del checkpoint |
 | --- | --- | --- | --- | --- |
