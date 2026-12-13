@@ -47,7 +47,9 @@ Este repo es también el second brain del proyecto (ver [Second brain](#second-b
 brew install uv
 uv tool install --python 3.12 "split-lora[mlx] @ git+https://github.com/MauroTapia/shipba-persona-patch@main"
 uv tool update-shell       # si `split-lora` no aparece en una terminal nueva
-# actualizar después:  uv tool upgrade split-lora
+# actualizar a lo último de main (reinstala siempre; `uv tool upgrade` puede decir "Nothing to upgrade" y quedarse en el commit viejo):
+uv tool install --force --reinstall --python 3.12 "split-lora[mlx] @ git+https://github.com/MauroTapia/shipba-persona-patch@main"
+split-lora nodes --help    # si este comando existe, quedó la versión nueva
 # Linux / Kaggle con GPU
 pip install "split-lora[cuda] @ git+https://github.com/MauroTapia/shipba-persona-patch@main"
 # desarrollo (CPU)
@@ -55,7 +57,7 @@ pip install torch --index-url https://download.pytorch.org/whl/cpu && pip instal
 split-lora doctor          # mlx / torch / cuda / cloudflared, y ping a --next-url
 ```
 
-Instala desde `main`. `caffeinate` no busca en el PATH: usar `caffeinate -dims ~/.local/bin/split-lora share` (o `caffeinate -dims &` aparte). Para el túnel: `brew install cloudflared` (Mac) o el binario de GitHub en Linux (el launcher de Kaggle lo baja solo).
+Instala desde `main`. Después de actualizar, cortar y volver a levantar `split-lora share`: un proceso que ya corre sigue con el código viejo. `split-lora rehearse` simula el stage de GPU con PyTorch: para usarlo en una Mac, instalar con `split-lora[mlx,dev]`. `caffeinate` no busca en el PATH: usar `caffeinate -dims ~/.local/bin/split-lora share` (o `caffeinate -dims &` aparte). Para el túnel: `brew install cloudflared` (Mac) o el binario de GitHub en Linux (el launcher de Kaggle lo baja solo).
 
 ## CLI
 
