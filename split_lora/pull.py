@@ -163,6 +163,8 @@ def run_pull(
     poll_interval: float = 0.25,
     http_timeout: float = 900.0,
     ui: UI | None = None,
+    demo: list[dict] | None = None,
+    demo_max_new_tokens: int = 128,
 ) -> dict:
     """Run the whole resource-pull flow from stage 0. Returns plans, losses, generation and lease ids.
 
@@ -253,7 +255,8 @@ def run_pull(
     try:
         if toy or train_data or prompt:
             result.update(_run_stage0(ui, final, ps, token, toy, model, my_backend, my_model_dir, train_data, eval_data, steps, lr, batch, seq, max_len, grad_accum,
-                                      schedule, warmup, prompt, max_new_tokens, wire, save_adapters, toy_n_layers, toy_seed, http_timeout))
+                                      schedule, warmup, prompt, max_new_tokens, wire, save_adapters, toy_n_layers, toy_seed, http_timeout,
+                                      demo=demo, demo_max_new_tokens=demo_max_new_tokens))
         ok = True
     finally:
         if release_after or not ok:  # an aborted job always gives the memory back
@@ -305,6 +308,18 @@ def _await_prefetch(t: threading.Thread, box: dict, peers: list[Peer], ui: UI, e
         raise PullError(f"could not fetch your slice: {box['error']}") from box["error"]
 
 
+def same_answer(got: str, expected: str | None) -> bool:
+    """Exact match on the parsed JSON when both sides are JSON (key order and spacing do not count), else on the text."""
+    import json
+
+    if expected is None:
+        return False
+    try:
+        return json.loads(got) == json.loads(expected)
+    except ValueError:
+        return got.strip() == expected.strip()
+
+
 def _show(ui: UI, renderable) -> None:
     if ui.rich:
         ui.console.print(renderable)
@@ -323,7 +338,8 @@ def _stage0_backend(be: str, toy: bool) -> str:
 
 
 def _run_stage0(ui, final, ps, token, toy_mode, model, my_backend, my_model_dir, train_data, eval_data, steps, lr, batch, seq, max_len, grad_accum,
-                schedule, warmup, prompt, max_new_tokens, wire, save_adapters, toy_n_layers, toy_seed, http_timeout) -> dict:
+                schedule, warmup, prompt, max_new_tokens, wire, save_adapters, toy_n_layers, toy_seed, http_timeout,
+                demo: list[dict] | None = None, demo_max_new_tokens: int = 128) -> dict:
     from . import toy as toymod
     from .node import ChainHead
     from .stages import build_segment
@@ -340,7 +356,22 @@ def _run_stage0(ui, final, ps, token, toy_mode, model, my_backend, my_model_dir,
     chain = head.health()
     out: dict = {"chain_ok": bool(chain.get("ok"))}
     slices = " | ".join(f"{s.node}:{s.layers_str}" for s in final.stages)
+    demo = [dict(it) for it in (demo or [])] if not toy_mode else []
+
+    def answer(when: str) -> None:
+        """Generate each demo prompt on the chain as it is now. Never fatal: it is a showcase, the training is the job."""
+        if not demo:
+            return
+        ui.line(f"[dim]Generando {len(demo)} ejemplo(s) {'antes' if when == 'before' else 'después'} de entrenar (cada token es una vuelta de la cadena) …[/dim]")
+        try:
+            for it in demo:
+                it[when] = runner.generate(head, seg, False, src, it["prompt"], demo_max_new_tokens, one_line=True)["text"].strip().split("\n")[0]
+        except Exception as exc:
+            ui.line(f"[yellow]No se pudo generar el ejemplo ({type(exc).__name__}: {str(exc)[:120]}); el entrenamiento sigue.[/yellow]")
+            demo.clear()
+
     if toy_mode or train_data:
+        answer("before")
         batch_fn, held = runner.make_batches(seg, toy_mode, src, train_data, eval_data, batch, seq, max_len)
         rows: list[list] = []
         ev: dict = {}
@@ -397,6 +428,13 @@ def _run_stage0(ui, final, ps, token, toy_mode, model, my_backend, my_model_dir,
         if save_adapters:
             out["saved"] = head.save(save_adapters)
             ui.line(f"Adapters guardados: cada stage guardó su tramo (stage 0 en {save_adapters}).")
+    answer("after")
+    if demo:
+        for it in demo:
+            it["hit"] = same_answer(it.get("after", ""), it.get("expected"))
+        out["demo"] = demo
+        shown = UI(plain=not ui.rich, file=ui.file, mode="pretty")  # the comparison is for people: always the readable form
+        shown.before_after(demo)
     if prompt:
         g = runner.generate(head, seg, toy_mode, src, prompt, max_new_tokens, strict_toy_ids=False)
         out["generate"] = g

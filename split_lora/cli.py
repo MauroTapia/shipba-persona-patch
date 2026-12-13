@@ -687,17 +687,24 @@ def cmd_plan(a: argparse.Namespace) -> None:
 
 
 # --------------------------------------------------------------------------- run
-def _example_data(train: str | None, held: str | None) -> tuple[str, str]:
-    """The JSON task that ships in the repo, unless the caller names its own files."""
+TASKS = {  # name -> (train, held-out for the loss, unseen examples to generate before and after)
+    "bank": ("bank_task_train.jsonl", "bank_task_val.jsonl", "bank_task_test.jsonl"),  # Argentine statement line -> strict 9-field JSON
+    "json": ("json_task_train.jsonl", "json_task_heldout.jsonl", "json_task_heldout.jsonl"),  # reminder message -> JSON
+}
+
+
+def _example_data(train: str | None, held: str | None, task: str = "bank") -> tuple[str, str, str]:
+    """(train, held-out, demo) files: a task that ships in the repo's examples/, unless the caller names its own files."""
     from pathlib import Path
 
     if train:
-        return train, held or ""
+        return train, held or "", held or ""
+    names = TASKS[task]
     for root in (Path.cwd(), Path(__file__).resolve().parent.parent):
-        t, h = root / "examples" / "json_task_train.jsonl", root / "examples" / "json_task_heldout.jsonl"
+        t, h, d = (root / "examples" / n for n in names)
         if t.is_file():
-            return str(t), str(h) if h.is_file() else ""
-    raise SystemExit("no training data: pass --data file.jsonl (lines: {'prompt','completion'}), or run from the repo, which has examples/")
+            return str(t), str(h) if h.is_file() else "", str(d) if d.is_file() else ""
+    raise SystemExit(f"no training data: examples/{names[0]} is not here. Run from the repo, or pass --data file.jsonl (lines: {{'prompt','completion'}})")
 
 
 def _cached_first_cuts(repo: str) -> list[int]:
@@ -751,12 +758,14 @@ def cmd_run(a: argparse.Namespace) -> None:
         backend = _default_mem_backend()
         hw = detect_hw_mem_gb(backend)
         mem = planner.parse_mem(str(a.mem or config.load().get("mem") or (max(1, int(hw * 0.7)) if hw else 8)))
-        train, held = _example_data(a.data, a.eval_data)
+        train, held, demo = _example_data(a.data, a.eval_data, a.task)
         argv += ["--model", spec.name, "--my-mem", f"{mem:g}", "--train-data", train, "--steps", str(a.steps or 5), "--grad-accum", "2"]
         if held:
             argv += ["--eval-data", held]
         if a.prompt:
             argv += ["--prompt", a.prompt]
+        if a.show and demo:
+            argv += ["--demo-data", demo, "--demo", str(a.show)]
         if not a.fresh_cut:
             try:
                 tok = _token(argparse.Namespace(token=None))
@@ -776,6 +785,15 @@ def cmd_run(a: argparse.Namespace) -> None:
 
 
 # --------------------------------------------------------------------------- pull
+def _demo_rows(path: str | None, n: int) -> list[dict]:
+    if not path or n <= 0:
+        return []
+    from .data import read_jsonl
+
+    rows = [r for r in read_jsonl(path) if "prompt" in r and "completion" in r]
+    return [{"prompt": r["prompt"], "expected": r["completion"].strip()} for r in rows[:n]]
+
+
 def _peer_url(u: str) -> str:
     """``mauro-mac.local`` -> ``http://mauro-mac.local:8788``; full URLs pass through."""
     u = u.strip().rstrip("/")
@@ -811,6 +829,7 @@ def cmd_pull(a: argparse.Namespace) -> None:
             prompt=a.prompt, max_new_tokens=a.max_new_tokens, wire=a.wire or ("fp32" if a.toy else "fp16"), approve_timeout=a.approve_timeout, ready_timeout=a.ready_timeout,
             save_adapters=a.save_adapters, release_after=not a.keep_leases, cuts=planner.parse_cuts(a.cuts), toy_n_layers=a.toy_n_layers,
             requested_mem=planner.parse_mem(a.request_mem) if a.request_mem else None, http_timeout=a.timeout, ui=ui,
+            demo=_demo_rows(a.demo_data, a.demo), demo_max_new_tokens=a.demo_max_new_tokens,
         )
     except (PullError, planner.PlanError) as exc:
         ui.line(f"[bold red]pull abortado:[/bold red] {exc}")
@@ -1093,7 +1112,8 @@ ayni · entrená un modelo entre varias máquinas que se prestan memoria
   Sin red
     ayni rehearse              toda la cadena en esta máquina, para ensayar
 
-  `ayni run` completa solo el pool guardado, la memoria, los datos de ejemplo y el corte de capas.
+  `ayni run` completa solo el pool guardado, la memoria, los datos y el corte de capas. Con un modelo real entrena
+  la tarea bancaria (línea de resumen argentino -> JSON de 9 campos) y responde un caso nunca visto antes y después.
   Control fino: pull, plan, status, serve, train, generate, runbook, fetch, doctor  ->  ayni <comando> --help
 """
 
@@ -1111,6 +1131,8 @@ def build_parser() -> argparse.ArgumentParser:
     ru.add_argument("--mem", default=None, help="GiB this machine puts in (default: `setup --mem`, else 70%% of its memory)")
     ru.add_argument("--data", default=None, help="train JSONL (default: the repo's examples/json_task_train.jsonl)")
     ru.add_argument("--eval-data", default=None, help="held-out JSONL (default: examples/json_task_heldout.jsonl)")
+    ru.add_argument("--task", choices=tuple(TASKS), default="bank", help="bank: Argentine bank statement line -> strict JSON (default) · json: reminder -> JSON")
+    ru.add_argument("--show", type=int, default=1, help="unseen examples to answer before and after training, next to the expected answer (0 = none; each token is a chain round trip)")
     ru.add_argument("--fresh-cut", action="store_true", help="let the planner cut from scratch instead of reusing a slice already downloaded here")
     ru.set_defaults(fn=cmd_run)
 
@@ -1220,6 +1242,9 @@ def build_parser() -> argparse.ArgumentParser:
     pu.add_argument("--schedule", choices=("constant", "cosine"), default="constant")
     pu.add_argument("--warmup", type=int, default=0)
     pu.add_argument("--prompt", default=None, help="after training, generate on the same cut")
+    pu.add_argument("--demo-data", default=None, help="JSONL of unseen {'prompt','completion'} rows to answer before and after training")
+    pu.add_argument("--demo", type=int, default=0, help="how many rows of --demo-data to answer (each token is a chain round trip)")
+    pu.add_argument("--demo-max-new-tokens", type=int, default=128)
     pu.add_argument("--max-new-tokens", type=int, default=16)
     pu.add_argument("--wire", choices=tuple(protocol.WIRE_DTYPES), default=None, help="precision of H between machines (default: fp16 with a real model, fp32 with --toy)")
     pu.add_argument("--cuts", default=None, help="force boundaries, e.g. 21,42")

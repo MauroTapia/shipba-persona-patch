@@ -242,7 +242,8 @@ class UI:
             if "after" in it:
                 mark = ""
                 if it.get("expected") is not None:
-                    mark = "  [green]✓ exact[/green]" if it["after"].strip() == it["expected"].strip() else "  [yellow]≠ expected[/yellow]"
+                    hit = it["hit"] if "hit" in it else it["after"].strip() == it["expected"].strip()
+                    mark = "  [green]✓ exact[/green]" if hit else "  [yellow]≠ expected[/yellow]"
                 self.say(f"  [bold]after:[/bold]    [green]{self.esc(it['after'].strip())}[/green]{mark}")
             if it.get("expected") is not None:
                 self.say(f"  [dim]expected: {self.esc(it['expected'].strip())}[/dim]")
