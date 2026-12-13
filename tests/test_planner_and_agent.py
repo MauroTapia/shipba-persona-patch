@@ -630,14 +630,14 @@ def test_run_builds_the_pull_for_the_saved_pool(tmp_path, monkeypatch, capsys):
 
     monkeypatch.setenv("SPLIT_LORA_CONFIG", str(tmp_path / "config.json"))
     monkeypatch.setenv("SPLIT_LORA_TOKEN", TOKEN)
-    with pytest.raises(SystemExit, match="the pool is empty"):
+    with pytest.raises(SystemExit, match="nobody to ask"):
         cli.main(["run"])
     ag = ResourceAgent("kaggle", 24.0, "cuda", TOKEN, "127.0.0.1", 0, hw_mem_gb=30.0, auto_approve=True, notify_fn=lambda *x: None).start()
     try:
         config.save({"peers": [ag.url()]})
         cli.main(["run"])  # toy by default
         out = capsys.readouterr().out
-        assert "ayni pull --toy --steps 10" in out and "--prompt" not in out and "Held-out loss" in out
+        assert f"ayni pull {ag.url()} --toy --steps 10" in out and "--prompt" not in out and "Held-out loss" in out
         with pytest.raises(SystemExit, match="unknown model"):
             cli.main(["run", "gpt-9"])
     finally:

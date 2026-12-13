@@ -46,12 +46,91 @@ La herramienta se llama **ayni** (el comando `split-lora` sigue funcionando como
 
 ```bash
 ayni setup                 # una vez por máquina: guarda el token y te da el comando para las otras
-ayni share                 # dar memoria: queda esperando pedidos, se aceptan con Enter
-ayni nodes <máquina> ...   # pedir: cargar el pool una vez (nombre.local, IP o URL de túnel)
+ayni share                 # dar memoria: queda esperando pedidos, se aceptan con la tecla a (Enter no acepta)
+ayni nodes                 # pedir: ver el grupo; cada máquina con `ayni share` aparece sola (o nombrarlas: ayni nodes <máquina>)
 ayni run 4b                # entrenar Qwen3.5-4B entre todas las máquinas del pool (toy · 2b · 4b · 27b)
 ```
 
 `ayni run` completa solo el pool guardado, la memoria de esta máquina, los datos de ejemplo y el corte de capas (reusa un tramo ya bajado si entra). Con un modelo real entrena la **tarea bancaria** (`examples/bank_task_*.jsonl`: una línea de resumen de tarjeta o cuenta argentina → JSON estricto de 9 campos; el test usa comercios y formatos que no están en el entrenamiento) y responde un caso del test antes y después de entrenar, al lado de la respuesta esperada. `--task json` usa la tarea anterior; `--show 0` saltea los ejemplos. `ayni run` a secas corre el modelo de juguete en segundos. El control fino sigue en `ayni pull`, `ayni plan`, etc.
+
+## Probalo en 10 minutos (jueces)
+
+Hacen falta **dos Macs con Apple Silicon** con internet (misma red o no). Una **presta memoria** (la llamamos *Mac que presta*) y la otra **pide y entrena** (*Mac que coordina*). En el venue: la de Mauro presta, la de Smoke coordina.
+
+**1 · En las dos Macs: instalar** (unos 2 minutos)
+
+```bash
+brew install uv
+uv tool install --python 3.12 "split-lora[mlx] @ git+https://github.com/MauroTapia/shipba-persona-patch@main"
+ayni --help        # si no lo encuentra: uv tool update-shell y abrir una terminal nueva
+```
+
+**2 · Compartir el token** (una sola vez)
+
+```bash
+# Mac que coordina: genera el token e imprime el comando para la otra
+ayni setup
+# Mac que presta: pegar el comando que imprimió la otra
+ayni setup --token <TOKEN>
+```
+
+El token es la llave del grupo: quien lo tiene puede pedirles memoria a estas máquinas. Pásenlo por un canal privado.
+
+**3 · Mac que presta: ofrecer memoria**
+
+```bash
+caffeinate -dims ~/.local/bin/ayni share
+```
+
+Aparece un panel con `◌ libre · esperando pedidos`, y la Mac **se anuncia sola en el grupo** ("Anunciada en el registro del grupo"): nadie tiene que copiar direcciones. Si las dos Macs están en redes distintas, o en un Wi-Fi que no deja que los equipos se vean (común en eventos), usar `ayni share --tunnel` (necesita `brew install cloudflared`): se anuncia con una dirección pública. Arriba a la derecha, en la barra de menú, aparece el ícono `SL ◌`. `caffeinate` evita que la Mac se duerma. Si macOS pregunta si Python puede aceptar conexiones entrantes: **Permitir**.
+
+**4 · Mac que coordina: ver el grupo**
+
+```bash
+ayni nodes
+```
+
+La Mac que presta aparece sola, con estado `idle` y la memoria que ofrece. Si figura como *anunciada, pero no responde desde acá*, están en redes que no se ven: en la Mac que presta, cortar `share` y volver a levantarlo con `--tunnel`. También se puede nombrar una máquina a mano: `ayni nodes <nombre>.local`.
+
+**5 · Mac que coordina: entrenar (prueba de segundos)**
+
+```bash
+ayni run
+```
+
+En la Mac que presta, el panel muestra **`⚠ <quien> te pide N GiB`** y el ícono pasa a `SL ⚠ NG` (también llega una notificación). Apretar **`a`** para aceptar (`+`/`-` cambian cuántos GiB se dan, `n` rechaza). También se puede aceptar desde el ícono de la barra. Enter no acepta nunca.
+
+Lo que se ve:
+
+- **Mac que coordina:** el corte de capas (qué capas va a correr cada máquina) y una tabla con la loss y el tiempo de cada paso.
+- **Mac que presta:** `● prestando N GiB a <quien>`, con el modelo, sus capas y los pasos que sirve (ícono `SL ● NG`). Al terminar, la memoria vuelve sola y el panel vuelve a `◌ libre`.
+
+`ayni run` usa un modelo de juguete: no baja nada y muestra la mecánica completa (activaciones de ida, gradientes de vuelta, cada máquina con su LoRA).
+
+**6 · Con un modelo real** (opcional; baja varios GB, cada máquina solo su tramo)
+
+```bash
+# Mac que coordina, desde una copia del repo (trae los datos de ejemplo en examples/)
+git clone https://github.com/MauroTapia/shipba-persona-patch && cd shipba-persona-patch
+ayni run 4b          # Qwen3.5-4B partido entre las dos Macs; también: 2b, 27b
+```
+
+Fuera del repo: `ayni run 4b --data tus_datos.jsonl` (una línea por ejemplo: `{"prompt": "...", "completion": "..."}`).
+
+**Si algo falla**
+
+| Qué pasa | Qué hacer |
+| --- | --- |
+| `ayni nodes` no muestra la otra Mac | Las dos tienen que tener el mismo token (`ayni setup --token`) y la otra tiene que estar con `ayni share` abierto. Si sale *anunciada, pero no responde desde acá*: `ayni share --tunnel` en la que presta. |
+| `401` / `unauthorized` | Tokens distintos: repetir `ayni setup --token <TOKEN>` en la Mac que presta y volver a levantar `ayni share`. |
+| `busy` | La Mac que presta tiene un préstamo anterior: `r` en su panel (devolver la memoria), o esperar 10 minutos. |
+| No hay ningún pedido en el panel | Revisar que diga `libre` y que `ayni nodes` de la Mac que coordina la liste. Firewall de macOS: permitir conexiones entrantes a Python. |
+| `Registro del grupo no disponible` | Todo sigue andando nombrando máquinas a mano: `ayni nodes <nombre>.local` (o la URL del túnel). |
+| Una sola Mac | `ayni rehearse` corre toda la cadena en una máquina (instalar con `split-lora[mlx,dev]`). |
+
+### El grupo y el registro
+
+`ayni share` publica cada 30 s una ficha de la máquina (nombre, direcciones, memoria que ofrece, estado) en el registro del grupo, una función de la web en Vercel con una tabla en Neon (`web/api/pool.js`). El grupo es la clave de `ayni setup`: al registro solo llegan dos hashes de ella, uno para leer y otro para escribir. Cada dirección publicada sigue pidiendo la clave para todo. La ficha se borra al cerrar `share` y vence sola a los 90 s. `ayni nodes`, `ayni run` y `ayni pull` suman esas máquinas a las que se nombran a mano. `share --no-registry` no se anuncia; `AYNI_REGISTRY=off` apaga el registro; si el registro no responde, todo sigue funcionando con direcciones a mano. Diseño, y la sección pública que viene después: [ADR-006](brain/02-producto/decisiones/ADR-006-registro-de-nodos-privado-y-publico.md).
 
 ## Instalar
 
