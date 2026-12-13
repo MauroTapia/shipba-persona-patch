@@ -53,6 +53,16 @@ split-lora share
 split-lora pull mauro-mac.local --toy --steps 10 --prompt hola
 ```
 
+**Con el 27B real, también una línea.** `pull` calcula el corte según la memoria concedida y baja tu tramo solo, en paralelo con los peers (hace falta `--model` y datos; todo lo demás tiene default, con fp16 entre máquinas):
+
+```bash
+split-lora pull https://<kaggle>.trycloudflare.com --model qwen3.8-27b --my-mem 11 --train-data examples/json_task_train.jsonl --eval-data examples/json_task_heldout.jsonl --steps 20 --grad-accum 4
+```
+
+**Un modelo más chico para probar la mecánica** (minutos en vez de decenas de GB): `--model qwen3.5-4b` (32 capas, unos 6 GB para la GPU y 1 GB para la Mac) o `--model qwen3.5-2b`. Misma familia que el 27B; cada backend baja su checkpoint (MLX 4-bit en la Mac, bf16 → NF4 en CUDA). Un modelo que no esté en la lista da error en vez de planificar con los números del 27B. Los agentes tienen que correr una versión que conozca el preset: reinstalar en Kaggle antes de probar.
+
+Bajar el tramo antes con `split-lora fetch` ya no es necesario; solo ahorra esperar en vivo. Sin `--my-mem`, tu Mac ofrece la mitad de su memoria.
+
 **Habilitar:** en la terminal de `share` aparece `Smoke pide 8 GiB … ¿Aceptar?` (y la notificación de macOS). En el panel de `share`: `a` acepta, `+`/`-` cambian los GiB, `n` rechaza (con `--no-tui`: `s`, un número o `n`). Enter no acepta nunca, y lo que se tipeó antes del pedido se descarta. En Mac también se responde desde el ícono **SL** de la barra de menú (`SL ⚠ 8G` cuando hay un pedido), que llega con `split-lora[mlx]`. La pregunta muestra modelo, capas, cuánto baja a disco y el pico estimado. `pull` avisa a quién está esperando. Por default cada máquina ofrece la mitad de su memoria (`--mem` o `setup --mem` lo cambian). Probado con el toy en una sola Mac; entre dos Macs y con el 27B todavía no.
 
 ## Flujo nuevo: agent + pull (recomendado)

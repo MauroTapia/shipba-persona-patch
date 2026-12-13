@@ -2,7 +2,7 @@
 
 Three verbs for the resource-pull flow: ``setup`` (once per machine), ``share`` (give memory, approve
 requests in this terminal) and ``pull`` (ask for it, train and generate). The rest: serve | train |
-generate | status | agent | plan | runbook | rehearse | fetch | doctor.
+generate | status | nodes | agent | plan | runbook | rehearse | fetch | doctor.
 """
 
 from __future__ import annotations
@@ -380,6 +380,68 @@ def cmd_status(a: argparse.Namespace) -> None:
             return
 
 
+# --------------------------------------------------------------------------- nodes
+def cmd_nodes(a: argparse.Namespace) -> None:
+    """Every machine in the pool: this one plus each peer running `share`. Peers given here are remembered for `pull`."""
+    from .transport import Client
+
+    ui = UI(plain=a.plain)
+    cfg = config.load()
+    if a.forget:
+        cfg.pop("peers", None)
+        config.save(cfg)
+        ui.line("Lista de nodos borrada.")
+        return
+    given = [_peer_url(u) for u in a.peer]
+    peers = given or cfg.get("peers") or []
+    if not peers:
+        raise SystemExit("no nodes known yet. Name them once, in chain order: `split-lora nodes mauro-mac.local https://xyz.trycloudflare.com`")
+    tok = _token(a)
+    backend = _default_mem_backend()
+    while True:
+        me = {"name": _my_name(None), "url": None, "ok": True, "backend": backend, "max_mem_gb": _my_mem(None, backend), "state": "coordinador"}
+        nodes = [me]
+        for url in peers:
+            t0 = time.perf_counter()
+            try:
+                info = Client(url, tok, timeout=10, retries=0).get_json("/agent/info")
+                nodes.append({**info, "url": url, "ok": True, "rtt_ms": round((time.perf_counter() - t0) * 1e3, 1)})
+            except Exception as exc:
+                nodes.append({"name": None, "url": url, "ok": False, "error": str(exc).rsplit(": ", 1)[-1][:60]})
+        if a.json:
+            print(json.dumps({"nodes": nodes}, default=str), flush=True)
+        else:
+            if a.watch and sys.stdout.isatty():
+                print("\x1b[H\x1b[2J", end="")
+            rows = []
+            for n in nodes:
+                addr = (n["url"] or "esta máquina").split("://", 1)[-1]
+                if not n["ok"]:
+                    rows.append(["[red]●[/red]", "?", ui.esc(addr), "", "", f"[red]sin respuesta: {ui.esc(n['error'])}[/red]", "", ""])
+                    continue
+                ls = n.get("lease") or {}
+                lay = ls.get("assigned_layers")
+                work = f"{ls.get('requester', '?')} · capas {lay[0]}:{lay[1]}" if lay else (str(ls.get("requester")) if ls.get("status") in ("pending", "approved") else "")
+                rows.append(["[green]●[/green]", ui.esc(n["name"]), ui.esc(addr), n.get("backend", "?"), f"{n.get('max_mem_gb', 0):g} GiB", ui.esc(n.get("state", "?")),
+                             ui.esc(work), f"{n['rtt_ms']:.0f} ms" if "rtt_ms" in n else ""])
+            up = sum(n["ok"] for n in nodes)
+            total = sum(float(n.get("max_mem_gb") or 0) for n in nodes if n["ok"])
+            ui.table(f"split-lora nodes · {up} de {len(nodes)} conectados · {total:g} GiB en total", ["", "Nodo", "Dirección", "Backend", "Ofrece", "Estado", "Trabajando para", "Ping"], rows)
+        if given and cfg.get("peers") != given:
+            cfg["peers"] = given
+            config.save(cfg)
+            if not a.json:
+                ui.line("[dim]Guardados en este orden: `split-lora pull` sin máquinas les pide a estos nodos.[/dim]")
+        if not a.watch:
+            if not all(n["ok"] for n in nodes):
+                raise SystemExit(1)
+            return
+        try:
+            time.sleep(a.watch)
+        except KeyboardInterrupt:
+            return
+
+
 # --------------------------------------------------------------------------- agent
 def _default_mem_backend() -> str:
     return "mlx" if platform.system() == "Darwin" else "cuda"
@@ -626,6 +688,10 @@ def cmd_pull(a: argparse.Namespace) -> None:
     ui = UI(plain=a.plain)
     peers = [_peer_url(u) for u in [*a.peer, *(a.peers or "").split(",")] if u.strip()]
     if not peers:
+        peers = config.load().get("peers") or []  # saved by `split-lora nodes <machine> ...`
+        if peers:
+            ui.line(f"[dim]Nodos guardados, en orden de cadena: {', '.join(p.split('://', 1)[-1] for p in peers)}[/dim]")
+    if not peers:
         raise SystemExit("who do we ask? e.g. `split-lora pull mauro-mac.local https://xyz.trycloudflare.com` (chain order; each one runs `split-lora share`)")
     backend = a.my_backend or _default_mem_backend()
     if not a.toy and not a.train_data and not a.prompt:
@@ -635,7 +701,7 @@ def cmd_pull(a: argparse.Namespace) -> None:
             peers, tok, _my_mem(a.my_mem, backend), backend,
             model=a.model, toy=a.toy, my_name=_my_name(a.my_name), my_model_dir=a.my_model_dir, train_data=a.train_data, eval_data=a.eval_data,
             steps=a.steps, lr=a.lr, batch=a.batch, seq=a.seq, max_len=a.max_len, grad_accum=a.grad_accum, schedule=a.schedule, warmup=a.warmup,
-            prompt=a.prompt, max_new_tokens=a.max_new_tokens, wire=a.wire, approve_timeout=a.approve_timeout, ready_timeout=a.ready_timeout,
+            prompt=a.prompt, max_new_tokens=a.max_new_tokens, wire=a.wire or ("fp32" if a.toy else "fp16"), approve_timeout=a.approve_timeout, ready_timeout=a.ready_timeout,
             save_adapters=a.save_adapters, release_after=not a.keep_leases, cuts=planner.parse_cuts(a.cuts), toy_n_layers=a.toy_n_layers,
             requested_mem=planner.parse_mem(a.request_mem) if a.request_mem else None, http_timeout=a.timeout, ui=ui,
         )
@@ -958,6 +1024,15 @@ def build_parser() -> argparse.ArgumentParser:
     _add_model_args(g)
     g.set_defaults(fn=cmd_generate)
 
+    no = sub.add_parser("nodes", help="every machine in the pool: who is connected, what it offers, who it is working for")
+    no.add_argument("peer", nargs="*", help="machines running `share`, in chain order; given once, they are remembered (also for `pull`)")
+    no.add_argument("--watch", type=float, default=0, help="refresh every N seconds")
+    no.add_argument("--forget", action="store_true", help="clear the saved list")
+    no.add_argument("--json", action="store_true")
+    no.add_argument("--token", default=None)
+    no.add_argument("--plain", action="store_true")
+    no.set_defaults(fn=cmd_nodes)
+
     st = sub.add_parser("status", help="table of every stage downstream: machine, backend, layers, steps applied, memory")
     _add_common(st)
     st.add_argument("--watch", type=float, default=0, help="refresh every N seconds (side screen during the demo)")
@@ -974,7 +1049,7 @@ def build_parser() -> argparse.ArgumentParser:
         _add_agent_args(ag)
 
     pl = sub.add_parser("plan", help="memory-aware auto-slicer: which layers go to which node")
-    pl.add_argument("--model", default="qwen3.8-27b", help="preset (qwen3.8-27b, toy), HF repo id or local dir")
+    pl.add_argument("--model", default="qwen3.8-27b", help="preset (qwen3.8-27b, qwen3.5-4b, qwen3.5-2b, toy), its HF repos, or a local dir")
     pl.add_argument("--toy", action="store_true", help="same as --model toy")
     pl.add_argument("--nodes", default=None, help='chain order, e.g. "smoke:8G:mlx,mauro:8G:mlx,kaggle:24G:cuda" (8, 8G, 8GB = GiB)')
     pl.add_argument("--peers", default=None, help="agent URLs; reads /agent/info of each (needs --my-mem)")
@@ -993,7 +1068,7 @@ def build_parser() -> argparse.ArgumentParser:
     pu.add_argument("--my-mem", default=None, help="GiB this machine (stage 0) puts in (default: `setup --mem`, else half of its memory)")
     pu.add_argument("--my-backend", default=None, help="mlx | cuda (default: mlx on macOS)")
     pu.add_argument("--my-name", default=None)
-    pu.add_argument("--model", default="qwen3.8-27b", help="preset (qwen3.8-27b) or HF repo / local dir")
+    pu.add_argument("--model", default="qwen3.8-27b", help="preset (qwen3.8-27b, qwen3.5-4b, qwen3.5-2b), its HF repos, or a local dir")
     pu.add_argument("--toy", action="store_true", help="deterministic toy model (no download)")
     pu.add_argument("--toy-n-layers", type=int, default=6)
     pu.add_argument("--my-model-dir", default=None, help="local dir with this machine's slice (else fetched)")
@@ -1009,7 +1084,7 @@ def build_parser() -> argparse.ArgumentParser:
     pu.add_argument("--warmup", type=int, default=0)
     pu.add_argument("--prompt", default=None, help="after training, generate on the same cut")
     pu.add_argument("--max-new-tokens", type=int, default=16)
-    pu.add_argument("--wire", choices=tuple(protocol.WIRE_DTYPES), default="fp32")
+    pu.add_argument("--wire", choices=tuple(protocol.WIRE_DTYPES), default=None, help="precision of H between machines (default: fp16 with a real model, fp32 with --toy)")
     pu.add_argument("--cuts", default=None, help="force boundaries, e.g. 21,42")
     pu.add_argument("--request-mem", default=None, help="GiB to request from each peer (default: what each one offers)")
     pu.add_argument("--approve-timeout", type=float, default=300.0)
