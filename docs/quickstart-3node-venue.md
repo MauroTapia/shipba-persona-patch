@@ -18,6 +18,50 @@ Las `--layers` tienen que encadenar: donde termina uno empieza el siguiente. Si 
 
 Los dos lados usan checkpoints distintos (MLX 4-bit en las Macs, NF4 en Kaggle). Eso ya funcionó en la corrida en vivo de 2 nodos: posiciones `arange(T)` en los dos lados, el patrón de capas lineales/full attention sigue el índice global, `H` es el residual crudo y el último stage aplica la norm final.
 
+## Flujo nuevo: agent + pull (recomendado)
+
+Nadie tipea `--layers`: cada peer corre un **agent** y acepta el pedido desde el **Gadget**; el coordinador corta según la memoria concedida. Por qué: [`mentor-feedback-mati.md`](mentor-feedback-mati.md). **Estado:** probado en CPU con el toy; con el 27B todavía no corrió en hardware. Si algo falla, los pasos 1–4 de abajo (flujo manual) siguen andando igual.
+
+```bash
+# Kaggle (Stage 2, GPU T4 x2, Internet ON): agent con auto-approve + túnel; imprime la URL
+!SPLIT_LORA_TOKEN=<TOKEN> python serve_last_stage.py --agent
+
+# Mac de Mauro (peer): agent en standby + Gadget (http://127.0.0.1:8788/ui)
+export SPLIT_LORA_TOKEN=<TOKEN>
+caffeinate -dims &
+split-lora agent --name mauro-mac --port 8788 --max-mem 11 --backend mlx --model-cache ~/models --open-gadget
+
+# Mac de Smoke (coordinador, Stage 0)
+export SPLIT_LORA_TOKEN=<TOKEN>
+split-lora plan --peers http://mauro-mac.local:8788,https://<kaggle>.trycloudflare.com --my-mem 11 --my-backend mlx
+split-lora pull --peers http://mauro-mac.local:8788,https://<kaggle>.trycloudflare.com --my-mem 11 --my-name smoke \
+  --model qwen3.8-27b --wire fp16 --cuts 21,42 \
+  --train-data examples/json_task_train.jsonl --eval-data examples/json_task_heldout.jsonl \
+  --steps 20 --grad-accum 4 --lr 2e-4 --schedule cosine --warmup 3 --save-adapters ~/adapters \
+  --prompt $'Hoy es 2026-12-13 (domingo).\nMensaje: recordame pagarle a Juli $12.000 el viernes a las 18\nJSON:'
+```
+
+Qué pasa:
+
+1. `pull` lee `/agent/info` de cada peer y muestra el plan propuesto.
+2. Manda el pedido; en la Mac de Mauro salta la notificación y el Gadget muestra **INCOMING PULL REQUEST**. Mauro mueve el slider (memoria a donar) y toca **Aceptar** (o **Rechazar**). Kaggle acepta solo.
+3. `pull` re-planifica con la memoria **concedida**, le asigna el tramo a cada peer (el último primero), y cada uno usa su slice de `--model-cache` si coinciden las capas o baja **solo** ese tramo. El Gadget muestra **FETCHING SLICE** con barra de progreso y después **SERVING STAGE n** / **TRAINING**.
+4. Entrena desde Stage 0 con tabla en vivo (loss, fwd/red/bwd ms) y genera con el prompt **sobre el mismo corte**.
+5. Mauro puede tocar **Soltar memoria (Revocar)** en cualquier momento: se desmonta el tramo y se libera la memoria. `--release-after` libera todo al final.
+
+`--cuts 21,42` fuerza el corte de la tabla de abajo para reusar los tramos ya bajados con `fetch` (en `~/models`). Sin `--cuts`, el planner elige el corte según la memoria; `split-lora plan` muestra cuánto baja y el pico estimado de cada nodo antes de pedir nada.
+
+Smoke test del flujo con el toy (segundos): mismo agent en Mauro y `split-lora pull --peers http://mauro-mac.local:8788 --my-mem 8 --toy --steps 10 --prompt hola --release-after` en Smoke.
+
+| Síntoma (flujo agent) | Qué hacer |
+| --- | --- |
+| `pull abortado: ... lease rejected` | Alguien tocó Rechazar. Los demás leases se liberan solos; volver a correr `pull`. |
+| `busy peers: ... is ready` | Quedó un lease de una corrida anterior: Revocar en el Gadget, o `curl -X POST -H "Authorization: Bearer $SPLIT_LORA_TOKEN" -H 'Content-Type: application/json' -d '{}' http://mauro-mac.local:8788/lease/release`. |
+| `OOM: ... missing X GiB` | Donar más memoria (slider / `--max-mem`), sumar un nodo o usar `--cuts` distinto. |
+| El Gadget responde 403 | Solo se abre desde la misma Mac (`127.0.0.1`), nunca por la red ni por el túnel. |
+
+## Flujo manual (fallback)
+
 ## 0 · Antes (una vez por máquina)
 
 ```bash

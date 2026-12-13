@@ -38,6 +38,7 @@ Este repo es también el second brain del proyecto (ver [Second brain](#second-b
 | Este paquete en CUDA + bitsandbytes NF4 | **Sin correr.** El camino (`HFTorchSegment`) se probó en CPU fp32; el cargado NF4 + `device_map` sale del kernel que sí corrió. |
 | Este paquete con `mlx-community/Qwen3.8-27B-4bit` real | **Sin correr.** Probado con una conversión 4-bit de `mlx_lm` de un Qwen3.5 chiquito (mismo código de arquitectura). |
 | `split-lora fetch --dry-run` contra Hugging Face real | Corrido (solo headers). Ver números. |
+| Resource pull (`agent` + `plan` + `pull` + Gadget) | **Probado en CPU con toy** (3 nodos, HTTP real). Sin correr con el 27B ni en una Mac real. |
 
 ## Instalar
 
@@ -62,10 +63,48 @@ La URL de git funciona cuando la rama esté pusheada. Para el túnel: `brew inst
 | `split-lora fetch --repo R --layers A:B [--out DIR] [--dry-run]` | Baja con HTTP Range **solo** los tensores del tramo (+ embed si `A=0`, + norm/lm_head si `B` es la última). `HF_TOKEN` si el repo es gated. |
 | `split-lora generate --layers 0:K --next-url URL --token T --prompt "..." [--load-adapters DIR] [--no-cache]` | Greedy partido en la cadena, con KV cache por stage (`--no-cache` recalcula todo; mismo resultado, más lento). |
 | `split-lora doctor [--next-url URL --token T]` | Backends disponibles y `/health` de toda la cadena hacia adelante. |
+| `split-lora agent --name N --max-mem 8 --backend mlx\|cuda [--auto-approve] [--model-cache DIR] [--open-gadget] [--tunnel]` | Peer en standby que dona memoria. Gadget en `http://127.0.0.1:PORT/ui`. Al aceptar un pedido monta el tramo asignado en el mismo puerto. |
+| `split-lora plan --model qwen3.8-27b --nodes "smoke:8G:mlx,mauro:8G:mlx,kaggle:24G:cuda" [--peers URLs --my-mem 8] [--cuts 21,42] [--json]` | Auto-slicer por memoria: capas por nodo, descarga y pico estimados. Sale con código 1 si no entra (dice qué nodo y cuántos GiB faltan). |
+| `split-lora pull --peers URL1,URL2 --my-mem 8 [--toy \| --model M --train-data F] [--prompt "..."] [--release-after]` | Coordinador: pide memoria, espera el OK en cada Gadget, re-planifica con lo concedido, monta la cadena, entrena y genera en el mismo corte. |
 
 `--model` acepta un directorio (salida de `fetch`) o un repo de HF (lo baja solo, solo el tramo, a `~/.cache/split-lora`). Datos: JSONL con `{"prompt","completion"}` (loss solo en la completion) o `{"text"}`. La tarea de la corrida de generalización está en `examples/json_task_{train,heldout}.jsonl` (`python examples/make_json_task.py` la regenera).
 
 Adapters: cada stage escribe `stageN_lora.safetensors` + `stageN_manifest.json` (stage, capas, rank, alpha, modelo, fingerprint, sha256). Al recargar se valida todo; si no encaja, error claro.
+
+## Resource pull + Gadget (30 s demo)
+
+Nadie escribe `--layers`. Cada peer deja corriendo un **agent** en standby (sin modelo cargado). El coordinador (Stage 0) hace un **pedido de memoria**; en cada Mac aparece el **Gadget** (`http://127.0.0.1:8788/ui`): quién pide, para qué modelo, cuánta memoria, un slider para donar menos, **Aceptar / Rechazar** y después **Soltar memoria (Revocar)**. Con la memoria concedida, el planner corta el modelo, cada peer baja **solo su tramo**, se entrena y se genera **en el mismo corte**. Por qué y roadmap: [`docs/mentor-feedback-mati.md`](docs/mentor-feedback-mati.md).
+
+Mismo token en todas las máquinas: `export SPLIT_LORA_TOKEN=<TOKEN>`.
+
+**Toy primero (segundos, no baja nada):**
+```bash
+# Mac de Mauro (peer): agent + Gadget
+split-lora agent --name mauro-mac --port 8788 --max-mem 8 --backend mlx --open-gadget
+
+# Mac de Smoke (coordinador, Stage 0)
+split-lora plan --toy --nodes "smoke:8G:mlx,mauro:8G:mlx"
+split-lora pull --peers http://mauro-mac.local:8788 --my-mem 8 --my-name smoke --toy --steps 10 --prompt hola --release-after
+#   -> en el Gadget de Mauro: INCOMING PULL REQUEST · mover el slider · Aceptar
+```
+
+**Qwen3.8-27B en dos Macs de 16 GB** (planner: 0:33 | 33:64, pico estimado ~9.5 GiB por Mac):
+```bash
+# Mauro (reusa slices de ~/models si coinciden las capas; si no, baja solo su tramo)
+sudo sysctl iogpu.wired_limit_mb=12288      # techo de Metal en 16 GB
+split-lora agent --name mauro-mac --max-mem 11 --backend mlx --model-cache ~/models --open-gadget
+
+# Smoke
+split-lora plan --model qwen3.8-27b --nodes "smoke:11G:mlx,mauro:11G:mlx"
+split-lora pull --peers http://mauro-mac.local:8788 --my-mem 11 --my-name smoke --model qwen3.8-27b --wire fp16 \
+  --train-data examples/json_task_train.jsonl --eval-data examples/json_task_heldout.jsonl \
+  --steps 20 --grad-accum 4 --lr 2e-4 --schedule cosine --warmup 3 --save-adapters ~/adapters \
+  --prompt $'Hoy es 2026-12-13 (domingo).\nMensaje: recordame pagarle a Juli $12.000 el viernes a las 18\nJSON:' --max-new-tokens 64
+```
+
+Tercer nodo en Kaggle: `python serve_last_stage.py --agent` (agent con auto-approve + túnel; imprime la URL) y se agrega al final de `--peers`. Para reusar tramos ya bajados: `--cuts 21,42`.
+
+> Estado: el flujo agent → pull → train → generate está **probado en CPU con el toy** (`tests/test_planner_and_agent.py`, HTTP real). **El 27B con este flujo todavía no corrió en hardware**; el Gadget no se probó todavía en Safari en una Mac real.
 
 ## 5-Minute Venue Quickstart
 
@@ -168,7 +207,7 @@ pytest -q          # CPU; los tests de MLX corren si está mlx (Linux: pip insta
 
 | Ruta | Qué hay |
 | --- | --- |
-| `split_lora/` | El paquete: `protocol.py` (SBC1), `transport.py` (HTTP + auth + reintentos), `node.py` (relay/último stage y driver del Stage 0), `stages/` (torch: toy y HF/NF4; mlx: toy y `mlx_lm`), `fetch.py`, `adapters.py`, `tunnel.py`, `data.py`, `cli.py` |
+| `split_lora/` | El paquete: `protocol.py` (SBC1), `transport.py` (HTTP + auth + reintentos), `node.py` (relay/último stage y driver del Stage 0), `stages/` (torch: toy y HF/NF4; mlx: toy y `mlx_lm`), `fetch.py`, `adapters.py`, `tunnel.py`, `data.py`, `cli.py`; resource pull: `planner.py` (auto-slicer), `agent.py` + `gadget_ui.py` (peer + Gadget), `pull.py` (coordinador), `runner.py` (loops de Stage 0), `ui.py` (salida con `rich`) |
 | `kaggle/serve_last_stage.py` | Launcher del último stage para un notebook de Kaggle |
 | `tests/` | Suite de pytest; `tests/results/` tiene las métricas medidas |
 | `examples/` | Datos JSONL de la tarea de generalización |
