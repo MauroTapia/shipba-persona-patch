@@ -474,6 +474,11 @@ class MLXLMSegment(MLXSegment):
         from mlx_lm.models.base import create_attention_mask, create_ssm_mask
 
         if getattr(layer, "is_linear", False):
+            # mlx_lm runs the gated-delta update with a Metal kernel in eval mode, and that kernel has no vjp.
+            # Training mode selects its differentiable ops path. Keep the fast kernel for cached generation only.
+            train = cache is None
+            if layer.training != train:
+                layer.train(train)
             mask = create_ssm_mask(h, cache)
         else:
             mask = create_attention_mask(h, cache)
