@@ -974,7 +974,7 @@ def build_parser() -> argparse.ArgumentParser:
         _add_agent_args(ag)
 
     pl = sub.add_parser("plan", help="memory-aware auto-slicer: which layers go to which node")
-    pl.add_argument("--model", default="qwen3.8-27b", help="preset (qwen3.8-27b, toy), HF repo id or local dir")
+    pl.add_argument("--model", default="qwen3.8-27b", help="preset (qwen3.8-27b, qwen3.5-4b, qwen3.5-2b, toy), its HF repos, or a local dir")
     pl.add_argument("--toy", action="store_true", help="same as --model toy")
     pl.add_argument("--nodes", default=None, help='chain order, e.g. "smoke:8G:mlx,mauro:8G:mlx,kaggle:24G:cuda" (8, 8G, 8GB = GiB)')
     pl.add_argument("--peers", default=None, help="agent URLs; reads /agent/info of each (needs --my-mem)")
@@ -993,7 +993,7 @@ def build_parser() -> argparse.ArgumentParser:
     pu.add_argument("--my-mem", default=None, help="GiB this machine (stage 0) puts in (default: `setup --mem`, else half of its memory)")
     pu.add_argument("--my-backend", default=None, help="mlx | cuda (default: mlx on macOS)")
     pu.add_argument("--my-name", default=None)
-    pu.add_argument("--model", default="qwen3.8-27b", help="preset (qwen3.8-27b) or HF repo / local dir")
+    pu.add_argument("--model", default="qwen3.8-27b", help="preset (qwen3.8-27b, qwen3.5-4b, qwen3.5-2b), its HF repos, or a local dir")
     pu.add_argument("--toy", action="store_true", help="deterministic toy model (no download)")
     pu.add_argument("--toy-n-layers", type=int, default=6)
     pu.add_argument("--my-model-dir", default=None, help="local dir with this machine's slice (else fetched)")

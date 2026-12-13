@@ -138,8 +138,8 @@ def test_plan_toy_preset_and_parsing():
     assert planner.resolve_model_spec("toy") is TOY and planner.resolve_model_spec(None, toy=True) is TOY
     assert planner.resolve_model_spec("mlx-community/Qwen3.8-27B-4bit") is QWEN38_27B
     assert planner.resolve_model_spec("Qwen/Qwen3.8-27B") is QWEN38_27B
-    warned = []
-    assert planner.resolve_model_spec("someone/unknown-model", warn=warned.append) is QWEN38_27B and warned
+    with pytest.raises(PlanError, match="no memory numbers"):  # was: silently planned with the 27B's 64 layers
+        planner.resolve_model_spec("someone/unknown-model")
     assert [parse_mem(x) for x in ("8", "8G", "8GB", "8gib", " 7.5g ", 6)] == [8, 8, 8, 8, 7.5, 6]
     with pytest.raises(PlanError):
         parse_mem("lots")
@@ -490,3 +490,29 @@ def test_stage0_source_prefers_the_local_dir_then_the_backend_checkpoint():
     assert pull._stage0_source("qwen3.8-27b", None, "mlx") == "mlx-community/Qwen3.8-27B-4bit"
     assert pull._stage0_source("qwen3.8-27b", None, "cuda") == "Qwen/Qwen3.8-27B"
     assert pull._stage0_source("someone/custom", None, "mlx") == "someone/custom"
+
+
+# --------------------------------------------------------------------------- small Qwen3.5 presets
+def test_small_qwen35_presets_resolve_by_name_and_by_either_repo():
+    for name, layers in (("qwen3.5-4b", 32), ("qwen3.5-2b", 24)):
+        spec = planner.PRESETS[name]
+        assert spec.n_layers == layers
+        for ref in (name, spec.repos["mlx"], spec.repos["cuda"], spec.repos["cuda"].lower()):
+            assert planner.preset_for(ref) is spec
+        assert planner.normalize_backend("mlx") == "mlx" and spec.repo_for("mlx").startswith("mlx-community/") and spec.repo_for("cuda").startswith("Qwen/")
+    assert planner.preset_for("Qwen/Qwen3.8-27B") is QWEN38_27B and planner.preset_for("mlx-community/Qwen3.8-27B-4bit") is QWEN38_27B
+    assert planner.preset_for("4b") is planner.PRESETS["qwen3.5-4b"]
+
+
+def test_small_model_plan_covers_its_own_layer_count_and_fits_a_mac_plus_a_gpu():
+    spec = planner.resolve_model_spec("Qwen/Qwen3.5-4B")
+    plan = plan_slices(spec, [NodeSpec("smoke", 11.0, "mlx"), NodeSpec("kaggle", 24.0, "cuda")], None)
+    assert plan.fits and plan.n_layers == 32
+    assert plan.stages[0].layers[0] == 0 and plan.stages[-1].layers[1] == 32
+    assert plan.stages[0].layers[1] == plan.stages[1].layers[0]
+    assert plan.stages[1].est_download_gb < 6  # a 4B model, not the 27B's tens of GB
+
+
+def test_unknown_model_is_an_error_not_a_silent_27b_plan():
+    with pytest.raises(PlanError, match="no memory numbers for model"):
+        planner.resolve_model_spec("someone/some-llama-9b")
