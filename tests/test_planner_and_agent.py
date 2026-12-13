@@ -650,3 +650,44 @@ def test_help_is_a_guide_with_the_short_commands():
     text = cli.build_parser().format_help()
     for line in ("ayni setup", "ayni share", "ayni nodes", "ayni run 4b", "ayni rehearse"):
         assert line in text
+
+
+# --------------------------------------------------------------------------- the bank task and the before/after examples
+def test_run_uses_the_bank_task_and_asks_for_one_unseen_example(tmp_path, monkeypatch, capsys):
+    from split_lora import cli, config
+
+    monkeypatch.setenv("SPLIT_LORA_CONFIG", str(tmp_path / "config.json"))
+    monkeypatch.setenv("SPLIT_LORA_TOKEN", TOKEN)
+    config.save({"peers": ["http://127.0.0.1:9"], "mem": 11})  # nobody there: the cut is left to pull
+    seen = []
+    monkeypatch.setattr(cli, "cmd_pull", seen.append)
+    cli.main(["run", "4b"])
+    a = seen[0]
+    assert a.model == "qwen3.5-4b" and a.my_mem == "11" and a.train_data.endswith("examples/bank_task_train.jsonl")
+    assert a.eval_data.endswith("bank_task_val.jsonl") and a.demo_data.endswith("bank_task_test.jsonl") and a.demo == 1
+    rows = cli._demo_rows(a.demo_data, a.demo)
+    assert len(rows) == 1 and rows[0]["prompt"].endswith("JSON:") and json.loads(rows[0]["expected"])["moneda"] in ("ARS", "USD")
+    cli.main(["run", "4b", "--show", "0", "--task", "json"])
+    assert seen[1].demo_data is None and seen[1].train_data.endswith("json_task_train.jsonl")
+
+
+def test_same_answer_compares_json_not_spacing():
+    from split_lora.pull import same_answer
+
+    gold = '{"comercio": "Rappi", "monto_centavos": 2352800, "flags": []}'
+    assert same_answer('{"monto_centavos":2352800,"comercio":"Rappi","flags":[]}', gold)
+    assert not same_answer('{"comercio": "Rappi", "monto_centavos": 23528, "flags": []}', gold)
+    assert not same_answer("no es json", gold) and not same_answer("", gold) and not same_answer("x", None)
+    assert same_answer(" 32 50 ", "32 50")
+
+
+def test_bank_task_files_are_what_the_trainer_reads():
+    from pathlib import Path
+
+    from split_lora.data import read_jsonl
+
+    ex = Path(__file__).resolve().parent.parent / "examples"
+    sizes = {n: len(read_jsonl(ex / f"bank_task_{n}.jsonl")) for n in ("train", "val", "test")}
+    assert sizes == {"train": 120, "val": 20, "test": 40}
+    row = read_jsonl(ex / "bank_task_test.jsonl")[0]
+    assert row["completion"].endswith("\n") and json.loads(row["completion"]) == row["gold"]

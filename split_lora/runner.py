@@ -103,8 +103,17 @@ def toy_prompt_ids(prompt: str, vocab: int) -> list[int]:
         return [ord(c) % vocab for c in prompt]
 
 
-def generate(head, seg, toy_mode: bool, model: str | None, prompt: str, max_new_tokens: int, use_cache: bool = True, strict_toy_ids: bool = True) -> dict:
-    """Greedy split generation from stage 0. Returns ids (toy) or text (real model) plus timing."""
+def newline_token_ids(tk) -> tuple[int, ...]:
+    """Every token whose text has a line break (byte-level BPE writes it as ``Ċ``): a one-line answer ends at any of them."""
+    return tuple(i for t, i in tk.get_vocab().items() if "Ċ" in t or "\n" in t)
+
+
+def generate(head, seg, toy_mode: bool, model: str | None, prompt: str, max_new_tokens: int, use_cache: bool = True, strict_toy_ids: bool = True,
+             one_line: bool = False) -> dict:
+    """Greedy split generation from stage 0. Returns ids (toy) or text (real model) plus timing.
+
+    ``one_line`` stops at the first line break instead of spending a chain round trip per token up to ``max_new_tokens``.
+    """
     if toy_mode:
         t0 = time.time()
         ids = [int(x) for x in prompt.split()] if strict_toy_ids else toy_prompt_ids(prompt, seg.cfg.vocab_size)
@@ -112,7 +121,7 @@ def generate(head, seg, toy_mode: bool, model: str | None, prompt: str, max_new_
         return {"prompt_ids": ids, "new_ids": out, "seconds": round(time.time() - t0, 2)}
     tk = load_stage_tokenizer(seg, model)
     t0 = time.time()
-    eos = tuple(x for x in [tk.eos_token_id] if x is not None)
+    eos = tuple(x for x in [tk.eos_token_id] if x is not None) + (newline_token_ids(tk) if one_line else ())
     out = head.generate(tk(prompt)["input_ids"], max_new_tokens, eos, use_cache=use_cache)
     dt = time.time() - t0
     return {"text": tk.decode(out, skip_special_tokens=True), "new_tokens": len(out), "seconds": round(dt, 2), "ms_per_token": round(1e3 * dt / max(1, len(out)), 1)}

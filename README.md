@@ -51,7 +51,7 @@ ayni nodes <máquina> ...   # pedir: cargar el pool una vez (nombre.local, IP o 
 ayni run 4b                # entrenar Qwen3.5-4B entre todas las máquinas del pool (toy · 2b · 4b · 27b)
 ```
 
-`ayni run` completa solo el pool guardado, la memoria de esta máquina, los datos de ejemplo y el corte de capas (reusa un tramo ya bajado si entra). `ayni run` a secas corre el modelo de juguete en segundos. El control fino sigue en `ayni pull`, `ayni plan`, etc.
+`ayni run` completa solo el pool guardado, la memoria de esta máquina, los datos de ejemplo y el corte de capas (reusa un tramo ya bajado si entra). Con un modelo real entrena la **tarea bancaria** (`examples/bank_task_*.jsonl`: una línea de resumen de tarjeta o cuenta argentina → JSON estricto de 9 campos; el test usa comercios y formatos que no están en el entrenamiento) y responde un caso del test antes y después de entrenar, al lado de la respuesta esperada. `--task json` usa la tarea anterior; `--show 0` saltea los ejemplos. `ayni run` a secas corre el modelo de juguete en segundos. El control fino sigue en `ayni pull`, `ayni plan`, etc.
 
 ## Instalar
 
