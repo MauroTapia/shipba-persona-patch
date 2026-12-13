@@ -12,6 +12,7 @@ import importlib.util
 import json
 import os
 import platform
+import re
 import shutil
 import signal
 import socket
@@ -508,6 +509,8 @@ def _peer_url(u: str) -> str:
     u = u.strip().rstrip("/")
     if "://" in u:
         return u
+    if re.fullmatch(r"[\d.]+\.local(:\d+)?", u):  # an IP takes no .local; only Mac names do
+        u = u.replace(".local", "")
     return f"http://{u}" if ":" in u else f"http://{u}:{DEFAULT_PORT}"
 
 

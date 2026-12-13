@@ -118,7 +118,7 @@ class UI:
 
         t = Table(title=title, box=box.SIMPLE_HEAD, title_justify="left", title_style="bold", header_style="dim", caption=caption, caption_justify="left", show_header=show_header)
         for c in columns:
-            t.add_column(c, justify="right" if (styles or {}).get(c) == "right" else "left", no_wrap=True)
+            t.add_column(c, justify="right" if (styles or {}).get(c) == "right" else "left", overflow="fold")  # narrow terminal: wrap a cell, never cut it
         for r in rows:
             t.add_row(*[str(x) for x in r])
         return t

@@ -757,5 +757,5 @@ def test_setup_saves_the_token_and_commands_read_it(tmp_path, monkeypatch):
     cli.main(["setup", "--token", "shared-token-from-the-first-mac"])  # joining machine: keeps name and mem
     assert config.load() == {"token": "shared-token-from-the-first-mac", "name": "smoke", "mem": 8.0}
     assert cli._token(argparse.Namespace(token="flag-wins")) == "flag-wins"
-    assert [cli._peer_url(u) for u in ("mauro-mac.local", "10.0.0.5:9000", "https://x.trycloudflare.com/")] == [
-        "http://mauro-mac.local:8788", "http://10.0.0.5:9000", "https://x.trycloudflare.com"]
+    assert [cli._peer_url(u) for u in ("mauro-mac.local", "10.0.0.5:9000", "https://x.trycloudflare.com/", "10.110.0.9.local")] == [
+        "http://mauro-mac.local:8788", "http://10.0.0.5:9000", "https://x.trycloudflare.com", "http://10.110.0.9:8788"]
