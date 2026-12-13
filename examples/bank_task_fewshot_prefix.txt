@@ -1,0 +1,31 @@
+Extraé el movimiento de una línea de resumen de tarjeta o de cuenta bancaria argentina.
+Respondé con UNA sola línea de JSON, con estas 9 claves y en este orden exacto:
+{"comercio": string, "rubro": string, "fecha": "YYYY-MM-DD", "moneda": "ARS"|"USD", "monto_centavos": int, "sentido": "egreso"|"ingreso", "cuota": int|null, "cuotas_total": int|null, "flags": [string]}
+
+Reglas:
+- comercio: nombre canónico del comercio, sin sucursal, sin números de comprobante o cuenta y sin prefijos de procesador (PAYU*AR*, DLO*, GETNET*). Abreviaturas expandidas (FCIA -> Farmacia).
+- rubro: uno de supermercado, delivery, combustible, farmacia, transporte, servicios, telefonia, viajes, transferencias, otros.
+- fecha: YYYY-MM-DD; el año sale de la línea "Período:".
+- moneda: "ARS" o "USD".
+- monto_centavos: entero mayor que 0, en centavos (12.450,00 -> 1245000). El signo no va acá, va en "sentido".
+- sentido: "egreso" o "ingreso". Las devoluciones y las transferencias recibidas son "ingreso".
+- cuota y cuotas_total: en una compra en cuotas, el número de cuota y el total (cuota 2 de 6 -> 2 y 6). Si no es en cuotas, los dos null.
+- flags: lista en orden alfabético, [] si no hay ninguno. Valores: debito_automatico, devolucion, moneda_extranjera (la moneda es USD), posible_duplicado (la línea "Anterior:" tiene el mismo comercio, el mismo monto y la misma fecha).
+
+Ejemplos:
+
+Período: 2025-08
+Anterior: 2025-08-14  COTO CICSA  Cuota 3/6  $ 11.667,50
+Movimiento: 2025-08-14  COTO CICSA  Cuota 3/6  $ 21.620,00
+JSON: {"comercio": "Coto", "rubro": "supermercado", "fecha": "2025-08-14", "moneda": "ARS", "monto_centavos": 2162000, "sentido": "egreso", "cuota": 3, "cuotas_total": 6, "flags": []}
+
+Período: 2027-07
+Anterior: 07/07 COMPRA FCIA DEL PUEBLO 22.340,00
+Movimiento: 10/07 ANULACION FCIA DEL PUEBLO 22.340,00 CR
+JSON: {"comercio": "Farmacia del Pueblo", "rubro": "farmacia", "fecha": "2027-07-10", "moneda": "ARS", "monto_centavos": 2234000, "sentido": "ingreso", "cuota": null, "cuotas_total": null, "flags": ["devolucion"]}
+
+Período: 2027-01
+Anterior: 28/01 AIRBNB * HMQ4 815,20 USD
+Movimiento: 28/01 AIRBNB 815,20 USD
+JSON: {"comercio": "Airbnb", "rubro": "viajes", "fecha": "2027-01-28", "moneda": "USD", "monto_centavos": 81520, "sentido": "egreso", "cuota": null, "cuotas_total": null, "flags": ["moneda_extranjera", "posible_duplicado"]}
+
