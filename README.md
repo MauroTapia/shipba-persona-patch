@@ -46,12 +46,86 @@ La herramienta se llama **ayni** (el comando `split-lora` sigue funcionando como
 
 ```bash
 ayni setup                 # una vez por máquina: guarda el token y te da el comando para las otras
-ayni share                 # dar memoria: queda esperando pedidos, se aceptan con Enter
+ayni share                 # dar memoria: queda esperando pedidos, se aceptan con la tecla a (Enter no acepta)
 ayni nodes <máquina> ...   # pedir: cargar el pool una vez (nombre.local, IP o URL de túnel)
 ayni run 4b                # entrenar Qwen3.5-4B entre todas las máquinas del pool (toy · 2b · 4b · 27b)
 ```
 
 `ayni run` completa solo el pool guardado, la memoria de esta máquina, los datos de ejemplo y el corte de capas (reusa un tramo ya bajado si entra). `ayni run` a secas corre el modelo de juguete en segundos. El control fino sigue en `ayni pull`, `ayni plan`, etc.
+
+## Probalo en 10 minutos (jueces)
+
+Hacen falta **dos Macs con Apple Silicon en la misma red Wi-Fi**. Una **presta memoria** (la llamamos *Mac que presta*) y la otra **pide y entrena** (*Mac que coordina*). En el venue: la de Mauro presta, la de Smoke coordina.
+
+**1 · En las dos Macs: instalar** (unos 2 minutos)
+
+```bash
+brew install uv
+uv tool install --python 3.12 "split-lora[mlx] @ git+https://github.com/MauroTapia/shipba-persona-patch@main"
+ayni --help        # si no lo encuentra: uv tool update-shell y abrir una terminal nueva
+```
+
+**2 · Compartir el token** (una sola vez)
+
+```bash
+# Mac que coordina: genera el token e imprime el comando para la otra
+ayni setup
+# Mac que presta: pegar el comando que imprimió la otra
+ayni setup --token <TOKEN>
+```
+
+El token es la llave del grupo: quien lo tiene puede pedirles memoria a estas máquinas. Pásenlo por un canal privado.
+
+**3 · Mac que presta: ofrecer memoria**
+
+```bash
+caffeinate -dims ~/.local/bin/ayni share
+```
+
+Aparece un panel con `◌ libre · esperando pedidos` y la dirección para pedirle (`http://<nombre>.local:8788`). Arriba a la derecha, en la barra de menú, aparece el ícono `SL ◌`. `caffeinate` evita que la Mac se duerma. Si macOS pregunta si Python puede aceptar conexiones entrantes: **Permitir**.
+
+**4 · Mac que coordina: sumar la otra Mac al grupo**
+
+```bash
+ayni nodes <nombre-de-la-otra>.local     # el nombre que muestra el panel; o su IP
+```
+
+Tiene que listarla con estado `idle` y la memoria que ofrece. Queda guardada: la próxima vez alcanza con `ayni nodes`.
+
+**5 · Mac que coordina: entrenar (prueba de segundos)**
+
+```bash
+ayni run
+```
+
+En la Mac que presta, el panel muestra **`⚠ <quien> te pide N GiB`** y el ícono pasa a `SL ⚠ NG` (también llega una notificación). Apretar **`a`** para aceptar (`+`/`-` cambian cuántos GiB se dan, `n` rechaza). También se puede aceptar desde el ícono de la barra. Enter no acepta nunca.
+
+Lo que se ve:
+
+- **Mac que coordina:** el corte de capas (qué capas va a correr cada máquina) y una tabla con la loss y el tiempo de cada paso.
+- **Mac que presta:** `● prestando N GiB a <quien>`, con el modelo, sus capas y los pasos que sirve (ícono `SL ● NG`). Al terminar, la memoria vuelve sola y el panel vuelve a `◌ libre`.
+
+`ayni run` usa un modelo de juguete: no baja nada y muestra la mecánica completa (activaciones de ida, gradientes de vuelta, cada máquina con su LoRA).
+
+**6 · Con un modelo real** (opcional; baja varios GB, cada máquina solo su tramo)
+
+```bash
+# Mac que coordina, desde una copia del repo (trae los datos de ejemplo en examples/)
+git clone https://github.com/MauroTapia/shipba-persona-patch && cd shipba-persona-patch
+ayni run 4b          # Qwen3.5-4B partido entre las dos Macs; también: 2b, 27b
+```
+
+Fuera del repo: `ayni run 4b --data tus_datos.jsonl` (una línea por ejemplo: `{"prompt": "...", "completion": "..."}`).
+
+**Si algo falla**
+
+| Qué pasa | Qué hacer |
+| --- | --- |
+| `ayni nodes` no encuentra `<nombre>.local` | Usar la IP que muestra el panel (`http://10.x.x.x:8788`). Las dos Macs tienen que estar en la misma red. |
+| `401` / `unauthorized` | Tokens distintos: repetir `ayni setup --token <TOKEN>` en la Mac que presta y volver a levantar `ayni share`. |
+| `busy` | La Mac que presta tiene un préstamo anterior: `r` en su panel (devolver la memoria), o esperar 10 minutos. |
+| No hay ningún pedido en el panel | Revisar que diga `libre` y que `ayni nodes` de la Mac que coordina la liste. Firewall de macOS: permitir conexiones entrantes a Python. |
+| Una sola Mac | `ayni rehearse` corre toda la cadena en una máquina (instalar con `split-lora[mlx,dev]`). |
 
 ## Instalar
 
