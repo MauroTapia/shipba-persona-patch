@@ -41,6 +41,7 @@ class Peer:
     granted: float | None = None
     error: str | None = None
     progress: float = 0.0
+    down_since: float | None = None  # first failed status poll of the current outage
 
     @property
     def name(self) -> str:
@@ -60,12 +61,14 @@ def plan_table(ui: UI, plan: planner.Plan, title: str = "Plan de corte", extra: 
 def _peer_table(ui: UI, peers: list[Peer], proposed: planner.Plan, title: str):
     rows = []
     by_name = {s.url: s for s in proposed.stages}
-    style = {"pending": "yellow", "approved": "green", "fetching": "magenta", "ready": "green", "rejected": "red", "error": "red", "timeout": "red"}
+    style = {"pending": "yellow", "approved": "green", "fetching": "magenta", "ready": "green", "rejected": "red", "error": "red", "timeout": "red", "reconnecting": "yellow"}
     for p in peers:
         st = by_name.get(p.url)
         status = p.status
         if status == "pending":
             status = "esperando que acepte"
+        elif status == "reconnecting":
+            status = f"sin conexión, reintentando ({time.time() - (p.down_since or time.time()):.0f} s)"
         elif status == "fetching":
             status = f"bajando tramo {p.progress:.0%}"
         if ui.rich and p.status in style:
@@ -85,8 +88,14 @@ def _release_all(peers: list[Peer], quiet: bool = True) -> None:
                     raise
 
 
-def _poll(peers: list[Peer], done, timeout: float, ui: UI, render, interval: float = 0.25) -> None:
-    """Poll /lease/status until ``done(peer)`` for all peers; raise PullError on reject/error/timeout."""
+UNREACHABLE_GRACE_S = 90.0  # a tunnel that blips while a peer downloads or loads must not cost the whole job
+
+
+def _poll(peers: list[Peer], done, timeout: float, ui: UI, render, interval: float = 0.25, grace: float = UNREACHABLE_GRACE_S) -> None:
+    """Poll /lease/status until ``done(peer)`` for all peers; raise PullError on reject/error/timeout.
+
+    A peer that stops answering gets ``grace`` seconds to come back (shown as ``reconnecting``) before the pull gives up.
+    """
     t0 = time.time()
     with ui.live() as lv:
         while True:
@@ -94,8 +103,14 @@ def _poll(peers: list[Peer], done, timeout: float, ui: UI, render, interval: flo
                 try:
                     s = p.client.get_json(f"/lease/status?lease_id={p.lease_id}")
                 except Exception as exc:
-                    p.status, p.error = "error", f"unreachable: {exc}"
+                    p.down_since = p.down_since or time.time()
+                    out = time.time() - p.down_since
+                    if out > grace:
+                        p.status, p.error = "error", f"unreachable for {out:.0f}s: {str(exc)[:200]}"
+                    else:
+                        p.status, p.error = "reconnecting", None
                     continue
+                p.down_since = None
                 p.status, p.granted, p.progress = s["status"], s.get("granted_mem_gb"), float(s.get("fetch_progress") or 0)
                 p.error = s.get("error") or s.get("reason")
             lv.update(render())

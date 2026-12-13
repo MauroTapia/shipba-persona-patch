@@ -516,3 +516,43 @@ def test_small_model_plan_covers_its_own_layer_count_and_fits_a_mac_plus_a_gpu()
 def test_unknown_model_is_an_error_not_a_silent_27b_plan():
     with pytest.raises(PlanError, match="no memory numbers for model"):
         planner.resolve_model_spec("someone/some-llama-9b")
+
+
+# --------------------------------------------------------------------------- a tunnel blip is not a dead peer
+class _FlakyClient:
+    """Fails the first ``fails`` status polls, then answers ``ready``."""
+
+    def __init__(self, fails):
+        self.fails, self.calls = fails, 0
+
+    def get_json(self, path):
+        self.calls += 1
+        if self.calls <= self.fails:
+            raise ConnectionError("HTTP 530: Cloudflare Tunnel error")
+        return {"status": "ready", "granted_mem_gb": 24.0, "fetch_progress": 1.0}
+
+
+def test_pull_rides_out_a_short_outage_of_a_peer():
+    from split_lora import pull
+
+    p = pull.Peer("http://x", _FlakyClient(fails=4), lease_id="abc")
+    seen = []
+    pull._poll([p], lambda q: q.status == "ready", 30, UI(plain=True), lambda: seen.append(p.status) or "", interval=0.01, grace=5.0)
+    assert p.status == "ready" and "reconnecting" in seen and p.down_since is None
+
+
+def test_pull_gives_up_on_a_peer_that_stays_unreachable():
+    from split_lora import pull
+
+    p = pull.Peer("http://x", _FlakyClient(fails=10**9), lease_id="abc")
+    t0 = time.time()
+    with pytest.raises(PullError, match="unreachable for"):
+        pull._poll([p], lambda q: q.status == "ready", 30, UI(plain=True), lambda: "", interval=0.01, grace=0.3)
+    assert 0.3 <= time.time() - t0 < 5
+
+
+def test_memory_line_never_raises():
+    from split_lora.agent import memory_line
+
+    line = memory_line()
+    assert line is None or "GiB" in line
