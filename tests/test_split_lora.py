@@ -650,6 +650,12 @@ def test_cli_three_processes(tmp_path, metrics):
         g = subprocess.run(exe + ["generate", "--layers", "0:2", "--next-url", f"http://127.0.0.1:{p1}", "--toy", "--token", TOKEN, "--prompt", "1 2 3", "--max-new-tokens", "5", "--load-adapters", str(tmp_path / "s0")], capture_output=True, text=True, timeout=120)
         assert g.returncode == 0, g.stderr[-2000:]
         assert len(json.loads(g.stdout.strip().splitlines()[-1])["new_ids"]) == 5
+        hops = [x["hops_ms"] for x in lines if "micro" in x]
+        assert all(len(h) == 2 for h in hops)
+        st = subprocess.run(exe + ["status", "--next-url", f"http://127.0.0.1:{p1}", "--token", TOKEN, "--log", "json"], capture_output=True, text=True, timeout=60)
+        assert st.returncode == 0, st.stderr[-2000:]
+        chain = json.loads(st.stdout)["chain"]
+        assert [c["opt_steps"] for c in chain] == [8, 8] and chain[0]["next_url"] == f"http://127.0.0.1:{p2}"
         d = subprocess.run(exe + ["doctor", "--next-url", f"http://127.0.0.1:{p1}", "--token", TOKEN], capture_output=True, text=True, timeout=60)
         assert d.returncode == 0 and json.loads(d.stdout)["next"]["ok"] is True
         bad = subprocess.run(exe + ["doctor", "--next-url", f"http://127.0.0.1:{p1}", "--token", "wrong"], capture_output=True, text=True, timeout=60)
@@ -691,3 +697,43 @@ def test_jsonl_labels_mask_prompt_and_shift(tmp_path):
     assert lab[r].tolist() == [-100, 3, 4, 99]  # prompt masked, shifted, eos supervised
     r2 = 1 - r
     assert lab[r2].tolist() == [25, 26, -100, -100]  # right padding is ignored
+
+
+def test_hops_report_self_time_and_names():
+    """Each hop splits its own compute from the downstream round trip, so the demo can show per-machine time and network."""
+    ch = Chain([(0, 2), (2, 4), (4, 6)], ["torch"] * 3, toy_make)
+    try:
+        for i, srv in enumerate(ch.servers):
+            srv.node.name = f"m{i + 1}"
+        ids, lab = batch(0)
+        st = ch.head.train_micro(ids, lab)
+        h1, h2 = st["hops"]
+        assert (h1["name"], h2["name"]) == ("m1", "m2")
+        assert 0 <= h1["self_ms"] <= h1["server_ms"] and h2["self_ms"] == h2["server_ms"]
+        assert h1["server_ms"] >= h1["self_ms"] + h2["server_ms"] - 0.05  # middle stage's total includes the last stage (2-decimal rounding)
+    finally:
+        ch.close()
+
+
+def test_runbook_validates_cut_and_lists_every_machine():
+    import contextlib
+    import io
+
+    from split_lora.cli import main
+
+    def runbook(*argv: str) -> dict:
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            main(["runbook", "--relay-host", "m.local", "--gpu-url", "https://x.trycloudflare.com", "--log", "json", *argv])
+        return json.loads(buf.getvalue())
+
+    with pytest.raises(SystemExit, match="does not chain"):
+        main(["runbook", "--cut", "0:20,21:42,42:64", "--log", "json"])
+    manual = runbook("--preset", "qwen27b-3node")
+    assert [s["machine"] for s in manual["steps"]] == ["Kaggle", "Mauro", "Smoke"]
+    assert "--next-url https://x.trycloudflare.com" in manual["steps"][1]["commands"][-1]
+    assert "--next-url http://m.local:8788" in manual["steps"][2]["commands"][-1]
+    pull = runbook("--flow", "pull")
+    assert [s["machine"] for s in pull["steps"]] == ["Kaggle", "Mauro", "Smoke"]
+    assert "--agent" in pull["steps"][0]["commands"][-1] and "split-lora agent" in pull["steps"][1]["commands"][-1]
+    assert "--peers http://m.local:8788,https://x.trycloudflare.com" in pull["steps"][2]["commands"][-1] and "--cuts 21,42" in pull["steps"][2]["commands"][-1]

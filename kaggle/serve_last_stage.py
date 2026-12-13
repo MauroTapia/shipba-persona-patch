@@ -6,7 +6,7 @@ Paste into one Kaggle cell (GPU T4 x2, Internet ON), or run:
     !python serve_last_stage.py --agent          # resource-pull mode: the coordinator decides the slice
 
 What it does:
-1. pip installs split-lora[cuda] from the GitHub branch (override with SPLIT_LORA_PIP).
+1. pip installs split-lora[cuda] from GitHub main (override with SPLIT_LORA_PIP).
 2. downloads the cloudflared binary if missing.
 3. runs `split-lora serve --stage N --layers A:64 --last --tunnel` on Qwen/Qwen3.8-27B:
    fetches ONLY its layer slice with HTTP Range into /tmp (Kaggle's /kaggle/working is 20 GB),
@@ -28,7 +28,7 @@ import shutil
 import subprocess
 import sys
 
-DEFAULT_PIP = "split-lora[cuda] @ git+https://github.com/MauroTapia/shipba-persona-patch@feat/split-lora-3node-package"
+DEFAULT_PIP = "split-lora[cuda] @ git+https://github.com/MauroTapia/shipba-persona-patch@main"
 CLOUDFLARED_URL = "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64"
 
 
@@ -45,9 +45,10 @@ def main() -> None:
     p.add_argument("--token", default=os.environ.get("SPLIT_LORA_TOKEN"))
     p.add_argument("--port", type=int, default=8788)
     p.add_argument("--lr", default=None)
+    p.add_argument("--toy", action="store_true", help="toy model (6 layers, no download): smoke-test the chain")
     p.add_argument("--skip-install", action="store_true")
     p.add_argument("--agent", action="store_true", help="resource agent (auto-approve + tunnel) instead of a fixed --stage/--layers")
-    p.add_argument("--name", default="kaggle-t4x2", help="agent name (--agent)")
+    p.add_argument("--name", default="kaggle-t4x2", help="label of this node in every output (stage or agent)")
     p.add_argument("--max-mem", default="24", help="GiB of VRAM the agent donates (--agent; T4x2 = 2 x 15 GiB usable)")
     a = p.parse_args()
     if not a.token:
@@ -73,8 +74,9 @@ def main() -> None:
                "--port", str(a.port), "--tunnel", "--save-dir", "/kaggle/working/adapters", "--plain"]
         print("+", " ".join(cmd), flush=True)
         os.execvpe("split-lora", cmd, env)
-    cmd = ["split-lora", "serve", "--stage", str(a.stage), "--layers", a.layers, "--last", "--model", a.model,
-           "--backend", "torch", "--port", str(a.port), "--tunnel", "--save-dir", "/kaggle/working/adapters"]
+    src = ["--toy"] if a.toy else ["--model", a.model]
+    cmd = ["split-lora", "serve", "--stage", str(a.stage), "--layers", a.layers, "--last", *src, "--name", a.name,
+           "--backend", "torch", "--port", str(a.port), "--tunnel", "--save-dir", "/kaggle/working/adapters", "--log", "pretty"]
     if a.lr:
         cmd += ["--lr", a.lr]
     print("+", " ".join(cmd), flush=True)

@@ -139,6 +139,15 @@ class MLXSegment(Segment):
         self._worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="mlx")
         self._worker_ident = self._worker.submit(threading.get_ident).result()
 
+    def info(self) -> dict[str, Any]:
+        d = super().info()
+        d["device"] = "metal" if mx.default_device() == mx.gpu else "cpu"
+        try:
+            d["mlx_peak_GiB"] = round(mx.get_peak_memory() / 2**30, 3)
+        except Exception:
+            pass
+        return d
+
     # -- subclass hooks --
     def _embed(self, ids, offset: int):
         raise NotImplementedError
@@ -478,8 +487,4 @@ class MLXLMSegment(MLXSegment):
     def info(self) -> dict[str, Any]:
         d = super().info()
         d["targets"] = list(self.spec.targets)
-        try:
-            d["mlx_peak_GiB"] = round(mx.get_peak_memory() / 2**30, 3)
-        except Exception:
-            pass
         return d

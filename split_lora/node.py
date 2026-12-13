@@ -21,6 +21,7 @@ from __future__ import annotations
 import threading
 import time
 import uuid
+from collections.abc import Callable
 from typing import Any
 
 import numpy as np
@@ -70,6 +71,8 @@ class StageNode:
         save_dir: str | None = None,
         timeout: float = 900.0,
         retries: int = 4,
+        name: str | None = None,
+        on_event: Callable[[dict], None] | None = None,
     ):
         if next_url is None and not seg.spec.is_last:
             raise ValueError(f"stage {stage} owns layers {seg.spec.a}:{seg.spec.b} of {seg.spec.n_layers}; without --next-url it must end at layer {seg.spec.n_layers}")
@@ -79,6 +82,8 @@ class StageNode:
         self.stage = stage
         self.down = _Downstream(seg, next_url, token, wire, stage, timeout, retries)
         self.save_dir = save_dir
+        self.name = name
+        self.on_event = on_event
         self.lock = threading.Lock()
         self.replay = ReplayCache()
         self.requests = 0
@@ -95,6 +100,7 @@ class StageNode:
         d = {
             "ok": True,
             "stage": self.stage,
+            "name": self.name,
             "role": "last" if self.is_last else "middle",
             **self.seg.info(),
             "requests": self.requests,
@@ -104,6 +110,7 @@ class StageNode:
             "uptime_s": round(time.time() - self.t0, 1),
         }
         if self.down.client is not None:
+            d["next_url"] = self.down.client.url
             try:
                 d["next"] = self.down.client.health()
             except Exception as exc:  # report, don't fail
@@ -143,15 +150,19 @@ class StageNode:
                 ms = (time.perf_counter() - t0) * 1e3
                 resp = protocol.encode({}, {"loss": loss, "eval": True, "hops": [{"stage": self.stage, "server_ms": ms}, *hops]})
                 self.replay.put(rid, resp)
+                self._emit({"event": "eval", "loss": loss, "server_ms": round(ms, 2)})
                 return resp
             scale = float(meta.get("loss_scale", 1.0))
+            down_ms = 0.0
             if self.is_last:
                 loss, g = self.seg.loss_backward(h, labels, scale)
             else:
                 out, ctx = self.seg.forward_train(h)
+                td = time.perf_counter()
                 g_out, rmeta, _, _ = self.down.step(
                     out, labels, step=bool(meta.get("step", True)), loss_scale=scale, lr=meta.get("lr"), req_id=f"{rid}.{self.stage}" if rid else None
                 )
+                down_ms = (time.perf_counter() - td) * 1e3
                 if not rmeta.get("finite", True):
                     self.seg.mark_bad()
                 g = self.seg.backward(ctx, g_out, scale)
@@ -167,10 +178,19 @@ class StageNode:
             self.requests += 1
             ms = (time.perf_counter() - t0) * 1e3
             self.last_ms = ms
-            hop = {"stage": self.stage, "server_ms": round(ms, 2), "stepped": stepped, "opt_steps": self.opt_steps}
+            # self_ms: this machine's own compute (forward + backward + AdamW), without the downstream round trip
+            hop = {"stage": self.stage, "name": self.name, "server_ms": round(ms, 2), "self_ms": round(ms - down_ms, 2), "stepped": stepped, "opt_steps": self.opt_steps}
             resp = protocol.encode({"grad_h": g}, {"loss": loss, "finite": finite, "hops": [hop, *hops], "opt_step": self.opt_steps}, wire="fp32")
             self.replay.put(rid, resp)
+            self._emit({"event": "step", "loss": loss, "shape": list(h.shape), "bytes_in": len(frame), "step": bool(meta.get("step", True)), **hop})
             return resp
+
+    def _emit(self, ev: dict) -> None:
+        if self.on_event is not None:
+            try:
+                self.on_event(ev)
+            except Exception:  # logging must never break a training step
+                pass
 
     # ---- inference -------------------------------------------------------
     def handle_forward(self, frame: bytes) -> bytes:

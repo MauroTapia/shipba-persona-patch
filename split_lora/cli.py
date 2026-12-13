@@ -1,4 +1,4 @@
-"""split-lora command line: serve | train | fetch | generate | doctor | agent | plan | pull."""
+"""split-lora command line: serve | train | generate | status | agent | plan | pull | runbook | rehearse | fetch | doctor."""
 
 from __future__ import annotations
 
@@ -8,11 +8,14 @@ import json
 import os
 import platform
 import shutil
+import signal
 import socket
+import subprocess
 import sys
 import time
 
 from . import __version__, protocol, runner, toy
+from .ui import UI, flatten_chain, fmt_bytes, fmt_dur, sparkline, stage_label, where
 
 DEFAULT_PORT = 8788
 
@@ -28,7 +31,21 @@ def _token(a: argparse.Namespace) -> str:
     return tok
 
 
+def _add_common(p: argparse.ArgumentParser, next_url: str | None = "optional") -> None:
+    p.add_argument("--token", default=None, help="shared secret (or env SPLIT_LORA_TOKEN)")
+    p.add_argument("--log", choices=("auto", "pretty", "json"), default=None, help="output: pretty (TTY default) or json lines (pipes); env SPLIT_LORA_LOG")
+    if next_url:
+        p.add_argument("--next-url", default=os.environ.get("SPLIT_LORA_NEXT_URL"), help="URL of the next stage (or env SPLIT_LORA_NEXT_URL)")
+
+
+def _need_next(a: argparse.Namespace) -> str:
+    if not a.next_url:
+        raise SystemExit("missing --next-url (or SPLIT_LORA_NEXT_URL): the URL of stage 1, e.g. http://mauro-mac.local:8788")
+    return a.next_url
+
+
 def _add_model_args(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--name", default=None, help="label for this machine in the demo output (default: hostname)")
     g = p.add_argument_group("model")
     g.add_argument("--layers", required=True, help="layer slice A:B owned by this stage (B exclusive), e.g. 0:21")
     g.add_argument("--backend", choices=("mlx", "torch"), default=None, help="default: mlx on Apple Silicon, else torch")
@@ -62,32 +79,62 @@ def _build(a: argparse.Namespace):
 
 
 # --------------------------------------------------------------------------- serve
+def _lan_addresses(port: int) -> list[str]:
+    out = []
+    if platform.system() == "Darwin":
+        try:
+            name = subprocess.run(["scutil", "--get", "LocalHostName"], capture_output=True, text=True, timeout=3).stdout.strip()
+            if name:
+                out.append(f"http://{name}.local:{port}")
+        except Exception:
+            pass
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.connect(("10.255.255.255", 1))  # no packet is sent; picks the outbound interface
+        out.append(f"http://{s.getsockname()[0]}:{port}")
+        s.close()
+    except Exception:
+        pass
+    return out
+
+
 def cmd_serve(a: argparse.Namespace) -> None:
     from . import adapters
     from .node import StageNode
     from .transport import StageHTTPServer
 
+    ui = UI(mode=a.log)
     tok = _token(a)
     if a.stage < 1:
         raise SystemExit("serve runs stages >= 1; stage 0 is `split-lora train`/`generate`")
     if a.last and a.next_url:
         raise SystemExit("--last and --next-url are exclusive")
+    name = a.name or platform.node().split(".")[0]
     t0 = time.time()
+    ui.say(f"loading stage {a.stage} ({name}): layers {a.layers} …")
     seg = _build(a)
     if a.load_adapters:
-        _log({"loaded": adapters.load_stage(seg, a.load_adapters, a.stage)})
-    node = StageNode(seg, a.stage, next_url=a.next_url, token=tok, wire=a.wire, save_dir=a.save_dir, timeout=a.timeout, retries=a.retries)
+        loaded = adapters.load_stage(seg, a.load_adapters, a.stage)
+        ui.json({"loaded": loaded})
+        ui.say(f"  loaded adapters from {loaded.get('path', a.load_adapters)}")
+    node = StageNode(seg, a.stage, next_url=a.next_url, token=tok, wire=a.wire, save_dir=a.save_dir, timeout=a.timeout, retries=a.retries, name=name, on_event=ui.server_event)
     srv = StageHTTPServer(node, tok, a.host, a.port).start()
-    info = {"listening": f"http://{a.host}:{srv.port}", "stage": a.stage, "role": "last" if node.is_last else "middle", "load_s": round(time.time() - t0, 1), **seg.info()}
-    _log(info)
+    info = {"listening": f"http://{a.host}:{srv.port}", "stage": a.stage, "name": name, "role": "last" if node.is_last else "middle", "load_s": round(time.time() - t0, 1), **seg.info()}
+    ui.json(info)
+    lay = info["layers"]
+    ui.rule(f"stage {a.stage} · {name} · {where(info)} · layers {lay[0]}:{lay[1]} of {info.get('n_layers')} · {info['role']}")
+    ui.say(f"  loaded in    {info['load_s']}s   lora r={info.get('lora_r')}  ({info.get('lora_params', 0):,} params)")
+    lan = _lan_addresses(srv.port) if a.host in ("0.0.0.0", "") else [f"http://{a.host}:{srv.port}"]
+    ui.say(f"  listening    {'   '.join(lan) or info['listening']}")
     if a.next_url:
         try:
             h = node.down.client.health()
-            _log({"next_ok": h.get("ok"), "next_stage": h.get("stage"), "next_layers": h.get("layers")})
+            ui.json({"next_ok": h.get("ok"), "next_stage": h.get("stage"), "next_layers": h.get("layers")})
+            ui.say(f"  next         {a.next_url}  →  stage {h.get('stage')} ({stage_label(h)}, {where(h)}, layers {h.get('layers')})  [green]ok[/green]")
             if h.get("layers") and h["layers"][0] != seg.spec.b:
-                print(f"WARNING: next stage starts at layer {h['layers'][0]} but this stage ends at {seg.spec.b}", file=sys.stderr)
+                ui.warn(f"next stage starts at layer {h['layers'][0]} but this stage ends at {seg.spec.b}")
         except Exception as exc:
-            print(f"WARNING: next stage not reachable yet ({exc}); requests will retry", file=sys.stderr)
+            ui.warn(f"next stage not reachable yet ({exc}); requests will retry")
     tunnel = None
     if a.tunnel:
         from .tunnel import Tunnel
@@ -96,7 +143,10 @@ def cmd_serve(a: argparse.Namespace) -> None:
         url = tunnel.start()
         bar = "=" * 72
         print(f"\n{bar}\n  Stage {a.stage} public URL:  {url}\n  upstream uses:  --next-url {url} --token <same token>\n{bar}\n", flush=True)
-        _log({"tunnel_url": url})
+        ui.json({"tunnel_url": url})
+    elif lan:
+        ui.say(f"  upstream     --next-url {lan[0]}")
+    ui.say(f"\n  waiting for stage {a.stage - 1} …  (Ctrl-C to stop)\n")
     try:
         while True:
             time.sleep(3600)
@@ -109,28 +159,129 @@ def cmd_serve(a: argparse.Namespace) -> None:
 
 
 # --------------------------------------------------------------------------- train
+class _StopFlag:
+    """First Ctrl-C: finish the current optimizer step on every stage, then eval/save. Second: abort."""
+
+    def __init__(self, ui: UI):
+        self.ui = ui
+        self.set = False
+        self.prev = None
+
+    def __enter__(self):
+        try:
+            self.prev = signal.signal(signal.SIGINT, self._handle)
+        except ValueError:  # not the main thread
+            self.prev = None
+        return self
+
+    def _handle(self, *_):
+        self.set = True
+        signal.signal(signal.SIGINT, signal.default_int_handler)
+        self.ui.warn("Ctrl-C: finishing this step on every stage, then eval + save (Ctrl-C again to abort)")
+
+    def __exit__(self, *exc):
+        if self.prev is not None:
+            signal.signal(signal.SIGINT, self.prev)
+        return False
+
+
+def _demo_items(a: argparse.Namespace) -> list[dict]:
+    items = [{"prompt": p} for p in (a.demo_prompt or [])]
+    if a.demo_eval:
+        if not a.eval_data:
+            raise SystemExit("--demo-eval N takes its prompts from --eval-data")
+        from .data import read_jsonl
+
+        rows = [r for r in read_jsonl(a.eval_data) if "prompt" in r]
+        items += [{"prompt": r["prompt"], "expected": r["completion"]} for r in rows[: a.demo_eval]]
+    return items
+
+
 def cmd_train(a: argparse.Namespace) -> None:
     from .node import ChainHead
 
+    ui = UI(mode=a.log)
     tok = _token(a)
     if a.stage != 0:
         raise SystemExit("train runs on stage 0 (--stage 0 --layers 0:K)")
+    next_url = _need_next(a)
+    name = a.name or platform.node().split(".")[0]
     seg = _build(a)
-    head = ChainHead(seg, a.next_url, tok, wire=a.wire, timeout=a.timeout, retries=a.retries)
+    head = ChainHead(seg, next_url, tok, wire=a.wire, timeout=a.timeout, retries=a.retries)
     if a.load_adapters:
-        _log({"loaded": head.load(a.load_adapters, remote=False)})
+        ui.json({"loaded": head.load(a.load_adapters, remote=False)})
     chain = head.health()
-    _log({"chain": _chain_summary(chain)})
+    ui.json({"chain": _chain_summary(chain)})
+    local = dict(seg.info(), stage=0, name=name)
+    ui.chain(local, chain, next_url=next_url)
+    hosts = [local, *flatten_chain(chain)]
+    names = {h.get("stage", i): stage_label(h) for i, h in enumerate(hosts)}
     batch, held = runner.make_batches(seg, a.toy, a.model, a.data, a.eval_data, a.batch, a.seq, a.max_len, a.seed)
-    runner.train_loop(head, batch, held, a.steps, a.grad_accum, runner.base_lr_of(seg), a.schedule, a.warmup, a.eval_every, emit=_log)
+    demo = _demo_items(a)
+
+    def gen(prompt: str) -> str:
+        g = runner.generate(head, seg, a.toy, a.model, prompt, a.demo_max_new_tokens)
+        return " ".join(map(str, g["new_ids"])) if a.toy else g["text"]
+
+    if demo:
+        ui.say(f"  generating 'before' for {len(demo)} prompt(s) across the chain …")
+        for it in demo:
+            it["before"] = gen(it["prompt"])
+    base_lr = runner.base_lr_of(seg)
+    ui.rule(f"training · {a.steps} steps × {a.grad_accum} micro-batches · lr {base_lr:g}" + (f" cosine (warmup {a.warmup})" if a.schedule == "cosine" else ""))
+    losses: list[float] = []  # mean loss per optimizer step
+    wire = {"up": 0, "down": 0}
+
+    def emit(d: dict) -> None:
+        if "eval" in d:
+            ui.eval_line(d["eval"], d["loss"])
+        else:
+            ui.json(d)
+
+    def on_step(s: int, micros: list[dict], lr: float) -> None:
+        wire["up"] += sum(m["bytes_up"] for m in micros)
+        wire["down"] += sum(m["bytes_down"] for m in micros)
+        losses.append(ui.step_line(s, a.steps, micros, lr, names, losses[-1] if losses else None))
+        if a.pace:
+            time.sleep(a.pace)
+
+    with _StopFlag(ui) as stop:
+        tr = runner.train_loop(head, batch, held, a.steps, a.grad_accum, base_lr, a.schedule, a.warmup, a.eval_every, emit=emit, on_step=on_step, should_stop=lambda: stop.set)
+    done, secs = tr["done_steps"], tr["seconds"]
+    if demo:
+        ui.say(f"  generating 'after' for {len(demo)} prompt(s) …")
+        for it in demo:
+            it["after"] = gen(it["prompt"])
+        ui.before_after(demo)
+    saved = None
     if a.save_adapters:
-        _log({"saved": head.save(a.save_adapters)})
+        saved = head.save(a.save_adapters)
+        ui.json({"saved": saved})
+    rows = [
+        ("machines", "  →  ".join(f"{stage_label(h)} ({where(h)}, {h['layers'][0]}:{h['layers'][1]})" for h in hosts if h.get("layers"))),
+        ("optimizer steps", f"{head.opt_steps} applied, {head.skipped} skipped" + (f"  (stopped early: {done}/{a.steps})" if done < a.steps else "")),
+    ]
+    if losses:
+        rows.append(("train loss", f"{losses[0]:.4f} → {losses[-1]:.4f}   {sparkline(losses)}"))
+    if tr["eval_before"] is not None and tr["eval_after"] is not None:
+        rel = (tr["eval_after"] - tr["eval_before"]) / tr["eval_before"] * 100 if tr["eval_before"] else 0.0
+        rows.append(("held-out loss", f"{tr['eval_before']:.4f} → {tr['eval_after']:.4f}  ({rel:+.0f}%)"))
+    if demo and any(it.get("expected") is not None for it in demo):
+        hits = sum(it["after"].strip() == it["expected"].strip() for it in demo if it.get("expected") is not None)
+        n = sum(it.get("expected") is not None for it in demo)
+        rows.append(("exact match (demo)", f"{hits}/{n}"))
+    rows.append(("time", f"{fmt_dur(secs)}  ({secs / max(1, done):.1f} s/step)"))
+    rows.append(("over the wire", f"↑ {fmt_bytes(wire['up'])}  ↓ {fmt_bytes(wire['down'])}   (activations up, gradients down; no weights)"))
+    if saved:
+        for st in saved["stages"]:
+            rows.append((f"adapter stage {st.get('stage')}", f"{names.get(st.get('stage'), '?')}: {st.get('path')}  ({fmt_bytes(st.get('bytes', 0))})"))
+    ui.summary(rows)
 
 
 def _chain_summary(h: dict) -> list:
     out = []
     while h:
-        out.append({k: h.get(k) for k in ("stage", "role", "backend", "layers", "model", "ok", "error", "url")})
+        out.append({k: h.get(k) for k in ("stage", "name", "role", "backend", "layers", "model", "ok", "error", "url")})
         h = h.get("next")
     return out
 
@@ -139,87 +290,48 @@ def _chain_summary(h: dict) -> list:
 def cmd_generate(a: argparse.Namespace) -> None:
     from .node import ChainHead
 
+    ui = UI(mode=a.log)
     tok = _token(a)
     seg = _build(a)
-    head = ChainHead(seg, a.next_url, tok, wire=a.wire, timeout=a.timeout, retries=a.retries)
+    head = ChainHead(seg, _need_next(a), tok, wire=a.wire, timeout=a.timeout, retries=a.retries)
     if a.load_adapters:
-        _log({"loaded": head.load(a.load_adapters, remote=a.load_remote)})
+        ui.json({"loaded": head.load(a.load_adapters, remote=a.load_remote)})
     r = runner.generate(head, seg, a.toy, a.model, a.prompt, a.max_new_tokens, use_cache=not a.no_cache)
     if a.toy:
-        _log({"prompt_ids": r["prompt_ids"], "new_ids": r["new_ids"]})
+        ui.json({"prompt_ids": r["prompt_ids"], "new_ids": r["new_ids"]})
+        ui.say(f"  {' '.join(map(str, r['prompt_ids']))} [green]{' '.join(map(str, r['new_ids']))}[/green]")
         return
     print(r["text"], flush=True)
-    _log({k: r[k] for k in ("new_tokens", "seconds", "ms_per_token")})
+    stats = {k: r[k] for k in ("new_tokens", "seconds", "ms_per_token")}
+    ui.json(stats)
+    ui.say(f"\n  [dim]{stats['new_tokens']} tokens in {stats['seconds']}s ({stats['ms_per_token']} ms/token across the chain)[/dim]")
 
 
-# --------------------------------------------------------------------------- fetch
-def cmd_fetch(a: argparse.Namespace) -> None:
-    from . import fetch
-    from .stages import parse_layers
+# --------------------------------------------------------------------------- status
+def cmd_status(a: argparse.Namespace) -> None:
+    from .transport import Client
 
-    lay = parse_layers(a.layers) if a.layers else (0, None)
-    src = fetch.Source(a.repo, revision=a.revision, endpoint=a.endpoint or "")
-    if a.dry_run:
-        p = fetch.plan(src, lay[0], lay[1])
-        s = p.summary()
-        s["GB_needed"] = round(s["bytes_needed"] / 1e9, 3)
-        s["GB_total"] = round(s["bytes_total_tensors"] / 1e9, 3)
-        _log(s)
-        return
-    out = a.out or str(fetch.default_dir(a.repo, lay[0], lay[1] if lay[1] is not None else fetch.hf_keys.num_layers(json.loads(src.get("config.json")))))
-    _log(fetch.fetch(src, lay[0], lay[1], out, workers=a.workers))
-
-
-# --------------------------------------------------------------------------- doctor
-def cmd_doctor(a: argparse.Namespace) -> None:
-    rep: dict = {"split_lora": __version__, "python": sys.version.split()[0], "platform": f"{platform.system()} {platform.machine()}"}
-    if importlib.util.find_spec("mlx") is not None:
-        try:
-            import mlx.core as mx
-
-            rep["mlx"] = {"version": getattr(mx, "__version__", "?"), "device": str(mx.default_device())}
-            try:
-                rep["mlx"]["metal"] = bool(mx.metal.is_available())
-                if rep["mlx"]["metal"]:
-                    info = mx.metal.device_info()
-                    rep["mlx"]["max_recommended_working_set_GiB"] = round(info.get("max_recommended_working_set_size", 0) / 2**30, 2)
-            except Exception:
-                pass
-        except Exception as exc:
-            rep["mlx"] = {"error": repr(exc)}
-    else:
-        rep["mlx"] = None
-    rep["mlx_lm"] = importlib.util.find_spec("mlx_lm") is not None
-    if importlib.util.find_spec("torch") is not None:
-        import torch
-
-        rep["torch"] = {"version": torch.__version__, "cuda": torch.cuda.is_available()}
-        if torch.cuda.is_available():
-            rep["torch"]["gpus"] = [f"{torch.cuda.get_device_name(i)} ({torch.cuda.get_device_properties(i).total_memory / 2**30:.1f} GiB)" for i in range(torch.cuda.device_count())]
-        rep["torch"]["mps"] = bool(getattr(torch.backends, "mps", None) and torch.backends.mps.is_available())
-    else:
-        rep["torch"] = None
-    for mod in ("transformers", "bitsandbytes", "safetensors"):
-        rep[mod] = importlib.util.find_spec(mod) is not None
-    rep["cloudflared"] = shutil.which("cloudflared")
-    if not rep["cloudflared"]:
-        from .tunnel import install_hint
-
-        rep["cloudflared_install"] = install_hint()
-    rep["HF_TOKEN_set"] = bool(os.environ.get("HF_TOKEN") or os.environ.get("HUGGING_FACE_HUB_TOKEN"))
-    if a.next_url:
-        from .transport import Client
-
+    ui = UI(mode=a.log)
+    url = _need_next(a)
+    client = Client(url, _token(a), timeout=20, retries=0)
+    while True:
         t0 = time.perf_counter()
         try:
-            h = Client(a.next_url, _token(a), timeout=20, retries=0).health()
-            rep["next"] = {"url": a.next_url, "ok": True, "rtt_ms": round((time.perf_counter() - t0) * 1e3, 1), "chain": _chain_summary(h)}
+            chain = flatten_chain(client.health())
+            rtt = (time.perf_counter() - t0) * 1e3
         except Exception as exc:
-            rep["next"] = {"url": a.next_url, "ok": False, "error": str(exc)}
-    print(json.dumps(rep, indent=1, default=str))
-    if a.next_url and not rep["next"]["ok"]:
-        raise SystemExit(1)
-
+            chain, rtt = [{"ok": False, "url": url, "error": str(exc)}], None
+        if a.watch and ui.pretty and sys.stdout.isatty():
+            print("\x1b[H\x1b[2J", end="")
+        ui.status_table(chain, url, rtt)
+        if not a.watch:
+            if not all(h.get("ok") for h in chain):
+                raise SystemExit(1)
+            return
+        try:
+            time.sleep(a.watch)
+        except KeyboardInterrupt:
+            return
 
 
 # --------------------------------------------------------------------------- agent
@@ -334,17 +446,252 @@ def cmd_pull(a: argparse.Namespace) -> None:
             json.dump(res, f, indent=1, default=str)
 
 
+# --------------------------------------------------------------------------- runbook
+PRESETS = {
+    "qwen27b-3node": {"cuts": "0:21,21:42,42:64", "mac_model": "mlx-community/Qwen3.8-27B-4bit", "gpu_model": "Qwen/Qwen3.8-27B", "names": "Smoke,Mauro,Kaggle"},
+    "qwen27b-2node": {"cuts": "0:32,32:64", "mac_model": "mlx-community/Qwen3.8-27B-4bit", "gpu_model": "Qwen/Qwen3.8-27B", "names": "Smoke,Kaggle"},
+    "toy-3node": {"cuts": "0:2,2:4,4:6", "toy": True, "names": "Smoke,Mauro,Kaggle"},
+    "toy-2node": {"cuts": "0:3,3:6", "toy": True, "names": "Smoke,Kaggle"},
+}
+LAUNCHER_URL = "https://raw.githubusercontent.com/MauroTapia/shipba-persona-patch/main/kaggle/serve_last_stage.py"
+
+
+RUNBOOK_TOKEN = "export SPLIT_LORA_TOKEN=<TOKEN>   # same on every machine"
+
+
+def _runbook_manual(pre: dict, cuts: list[str], names: list[str], urls: list) -> list[dict]:
+    """serve/train with fixed layers: the flow that already ran live."""
+    toy_mode = pre.get("toy", False)
+    tok = RUNBOOK_TOKEN
+    steps = []
+    last = len(cuts) - 1
+    src = "--toy" if toy_mode else ""
+    kag = [f"!wget -q {LAUNCHER_URL}", f"!SPLIT_LORA_TOKEN=<TOKEN> python serve_last_stage.py --stage {last} --layers {cuts[last]} --name {names[last]}" + (" --toy" if toy_mode else "")]
+    alt = f"split-lora serve --stage {last} --layers {cuts[last]} --last {src or '--model ' + pre['gpu_model']} --backend torch --tunnel --name {names[last]}".replace("  ", " ")
+    steps.append({"machine": names[last], "role": f"stage {last} · last (loss + backward) · GPU, PyTorch", "start": "first", "commands": kag,
+                  "note": f"prints 'Stage {last} public URL: https://….trycloudflare.com' → that is --gpu-url. Any Linux+CUDA box instead of Kaggle: {alt}"})
+    for i in range(last - 1, 0, -1):
+        mdl = "--toy" if toy_mode else f"--model ~/models/q-{cuts[i].replace(':', '-')}"
+        cmds = [tok]
+        if not toy_mode:
+            cmds.append(f"split-lora fetch --repo {pre['mac_model']} --layers {cuts[i]} --out ~/models/q-{cuts[i].replace(':', '-')}   # before the venue")
+        cmds += ["caffeinate -dims &", f"split-lora serve --stage {i} --layers {cuts[i]} {mdl} --backend mlx --next-url {urls[i + 1]} --wire fp16 --name {names[i]}"]
+        steps.append({"machine": names[i], "role": f"stage {i} · middle relay · Mac, MLX", "start": f"after {names[i + 1]} prints its URL", "commands": cmds,
+                      "note": f"prints its LAN URL; stage {i - 1} uses it as --next-url (if Wi-Fi isolates clients, add --tunnel)"})
+    mdl0 = "--toy" if toy_mode else f"--model ~/models/q-{cuts[0].replace(':', '-')}"
+    cmds = [tok]
+    if not toy_mode:
+        cmds.append(f"split-lora fetch --repo {pre['mac_model']} --layers {cuts[0]} --out ~/models/q-{cuts[0].replace(':', '-')}   # before the venue")
+    data = "" if toy_mode else " --data examples/json_task_train.jsonl --eval-data examples/json_task_heldout.jsonl --demo-eval 1 --save-adapters ~/adapters"
+    train_args = "--steps 30 --grad-accum 2" if toy_mode else "--steps 20 --grad-accum 4 --lr 2e-4 --schedule cosine --warmup 3"
+    cmds += [
+        "caffeinate -dims &",
+        f"split-lora status --next-url {urls[1]}            # whole chain green?",
+        f"split-lora train --layers {cuts[0]} {mdl0} --backend mlx --next-url {urls[1]} --wire fp16 --name {names[0]} {train_args}{data}",
+    ]
+    steps.append({"machine": names[0], "role": "stage 0 · head (data, embedding, drives the chain) · Mac, MLX", "start": "last", "commands": cmds,
+                  "note": "Ctrl-C once stops cleanly after the current step (eval + save still run). Side screen: split-lora status --watch 2"})
+    return steps
+
+
+def _runbook_pull(pre: dict, cuts: list[str], names: list[str], urls: list, mac_mem: str) -> list[dict]:
+    """agents + coordinator: every peer donates memory from its Gadget, `pull` slices, trains and generates."""
+    toy_mode = pre.get("toy", False)
+    last = len(cuts) - 1
+    peers = ",".join(urls[1:])
+    steps = [{"machine": names[last], "role": "peer · GPU agent, auto-approve + tunnel", "start": "first",
+              "commands": [f"!wget -q {LAUNCHER_URL}", f"!SPLIT_LORA_TOKEN=<TOKEN> python serve_last_stage.py --agent --name {names[last]}"],
+              "note": "loads nothing until the coordinator commits a slice; prints 'Agent … public URL: https://….trycloudflare.com' → that is --gpu-url"}]
+    for i in range(last - 1, 0, -1):
+        cache = "" if toy_mode else " --model-cache ~/models"
+        steps.append({"machine": names[i], "role": "peer · Mac agent, MLX, standby", "start": "any time before the pull",
+                      "commands": [RUNBOOK_TOKEN, "caffeinate -dims &", f"split-lora agent --name {names[i]} --max-mem {mac_mem} --backend mlx{cache} --open-gadget"],
+                      "note": f"Gadget at http://127.0.0.1:{DEFAULT_PORT}/ui: accept the request (slider = memory to donate), revoke any time"})
+    if toy_mode:
+        pull = f"split-lora pull --peers {peers} --my-mem {mac_mem} --my-name {names[0]} --toy --steps 10 --prompt hola --release-after"
+    else:
+        inner = ",".join(c.split(":")[0] for c in cuts[1:])
+        pull = (f"split-lora pull --peers {peers} --my-mem {mac_mem} --my-name {names[0]} --model qwen3.8-27b --wire fp16 --cuts {inner} "
+                "--train-data examples/json_task_train.jsonl --eval-data examples/json_task_heldout.jsonl "
+                "--steps 20 --grad-accum 4 --lr 2e-4 --schedule cosine --warmup 3 --save-adapters ~/adapters "
+                "--prompt $'Hoy es 2026-12-13 (domingo).\\nMensaje: recordame pagarle a Juli $12.000 el viernes a las 18\\nJSON:'")
+    cmds = [RUNBOOK_TOKEN, "caffeinate -dims &", f"split-lora plan --peers {peers} --my-mem {mac_mem} --my-backend mlx" + (" --toy" if toy_mode else "") + "   # does it fit?", pull]
+    steps.append({"machine": names[0], "role": "coordinator · stage 0 (data, embedding, drives the chain) · Mac, MLX", "start": "last", "commands": cmds,
+                  "note": "--cuts reuses the slices already fetched; drop it to let the planner cut by granted memory. Side screen once it trains: split-lora status --next-url " + urls[1] + " --watch 2"})
+    return steps
+
+
+def cmd_runbook(a: argparse.Namespace) -> None:
+    """Print the exact command each machine runs, in the order they must start."""
+    pre = PRESETS[a.preset]
+    cuts = [c.strip() for c in (a.cut or pre["cuts"]).split(",")]
+    names = [x.strip() for x in (a.names or pre["names"]).split(",")]
+    if len(names) != len(cuts):
+        raise SystemExit(f"--names has {len(names)} entries but the cut has {len(cuts)} stages")
+    from .stages import parse_layers
+
+    spans = [parse_layers(c) for c in cuts]
+    if spans[0][0] != 0 or any(spans[i][1] != spans[i + 1][0] for i in range(len(spans) - 1)):
+        raise SystemExit(f"cut {cuts} does not chain: each stage must start where the previous one ends, from 0")
+    n = len(cuts)
+    gpu_url = a.gpu_url or "https://<kaggle>.trycloudflare.com"
+    relays = [a.relay_url or f"http://{(a.relay_host or '<' + names[i].lower() + '-mac>.local')}:{DEFAULT_PORT}" for i in range(1, n - 1)]
+    urls = [None, *relays, gpu_url]  # urls[i] = how stage i-1 reaches stage i
+    steps = _runbook_pull(pre, cuts, names, urls, a.mac_mem) if a.flow == "pull" else _runbook_manual(pre, cuts, names, urls)
+    ui = UI(mode=a.log)
+    if not ui.pretty:
+        print(json.dumps({"preset": a.preset, "flow": a.flow, "cuts": cuts, "steps": steps}, indent=1))
+        return
+    ui.rule(f"runbook · {a.preset} · {a.flow} · {' | '.join(f'{nm} {c}' for nm, c in zip(names, cuts))}")
+    ui.say("  token, once:  python -c \"import secrets;print(secrets.token_urlsafe(16))\"   (share it privately, never commit it)\n")
+    for k, st in enumerate(steps, 1):
+        ui.say(f"  [bold]{k}. {ui.esc(st['machine'])}[/bold]  [dim]{ui.esc(st['role'])} · start {ui.esc(st['start'])}[/dim]")
+        for c in st["commands"]:
+            ui.say(f"     [cyan]{ui.esc(c)}[/cyan]")
+        ui.say(f"     [dim]→ {ui.esc(st['note'])}[/dim]\n")
+
+
+# --------------------------------------------------------------------------- rehearse
+def _free_port() -> int:
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    s.close()
+    return port
+
+
+def cmd_rehearse(a: argparse.Namespace) -> None:
+    """Whole 3-stage chain on this machine with the toy model: offline fallback and dress rehearsal."""
+    import secrets
+    import tempfile
+
+    from .stages import default_backend
+    from .transport import Client
+
+    tok = secrets.token_urlsafe(12)
+    mid_backend = a.middle_backend or default_backend()
+    logdir = tempfile.mkdtemp(prefix="split-lora-rehearse-")
+    exe = [sys.executable, "-m", "split_lora.cli"]
+    p2, p1 = _free_port(), _free_port()
+    common = ["--toy", "--token", tok, "--host", "127.0.0.1", "--log", "json", "--toy-n-layers", "6"]
+    specs = [
+        (["serve", "--stage", "2", "--layers", "4:6", "--last", "--backend", "torch", "--port", str(p2), "--name", "GPU(sim)", "--save-dir", f"{logdir}/s2"], p2),
+        (["serve", "--stage", "1", "--layers", "2:4", "--next-url", f"http://127.0.0.1:{p2}", "--backend", mid_backend, "--port", str(p1), "--name", "Mac-2", "--save-dir", f"{logdir}/s1"], p1),
+    ]
+    procs = []
+    try:
+        for args, port in specs:
+            log = open(f"{logdir}/stage{args[2]}.log", "w")
+            procs.append(subprocess.Popen(exe + args + common, stdout=log, stderr=subprocess.STDOUT))
+            t0 = time.time()
+            while True:
+                try:
+                    Client(f"http://127.0.0.1:{port}", tok, timeout=5, retries=0).health()
+                    break
+                except Exception:
+                    if time.time() - t0 > 60 or procs[-1].poll() is not None:
+                        raise SystemExit(f"stage {args[2]} did not start; see {logdir}/stage{args[2]}.log")
+                    time.sleep(0.2)
+        targv = ["train", "--layers", "0:2", "--toy", "--toy-n-layers", "6", "--next-url", f"http://127.0.0.1:{p1}", "--token", tok, "--name", "Mac-1(here)",
+                 "--steps", str(a.steps), "--grad-accum", "2", "--save-adapters", f"{logdir}/s0"]
+        if a.log:
+            targv += ["--log", a.log]
+        if a.pace:
+            targv += ["--pace", str(a.pace)]
+        cmd_train(build_parser().parse_args(targv))
+        UI(mode=a.log).say(f"  server logs + adapters: {logdir}")
+    finally:
+        for p in procs:
+            p.terminate()
+            try:
+                p.wait(10)
+            except subprocess.TimeoutExpired:
+                p.kill()
+
+
+# --------------------------------------------------------------------------- fetch
+def cmd_fetch(a: argparse.Namespace) -> None:
+    from . import fetch
+    from .stages import parse_layers
+
+    lay = parse_layers(a.layers) if a.layers else (0, None)
+    src = fetch.Source(a.repo, revision=a.revision, endpoint=a.endpoint or "")
+    if a.dry_run:
+        p = fetch.plan(src, lay[0], lay[1])
+        s = p.summary()
+        s["GB_needed"] = round(s["bytes_needed"] / 1e9, 3)
+        s["GB_total"] = round(s["bytes_total_tensors"] / 1e9, 3)
+        _log(s)
+        return
+    out = a.out or str(fetch.default_dir(a.repo, lay[0], lay[1] if lay[1] is not None else fetch.hf_keys.num_layers(json.loads(src.get("config.json")))))
+    _log(fetch.fetch(src, lay[0], lay[1], out, workers=a.workers))
+
+
+# --------------------------------------------------------------------------- doctor
+def cmd_doctor(a: argparse.Namespace) -> None:
+    rep: dict = {"split_lora": __version__, "python": sys.version.split()[0], "platform": f"{platform.system()} {platform.machine()}"}
+    if importlib.util.find_spec("mlx") is not None:
+        try:
+            import mlx.core as mx
+
+            rep["mlx"] = {"version": getattr(mx, "__version__", "?"), "device": str(mx.default_device())}
+            try:
+                rep["mlx"]["metal"] = bool(mx.metal.is_available())
+                if rep["mlx"]["metal"]:
+                    info = mx.metal.device_info()
+                    rep["mlx"]["max_recommended_working_set_GiB"] = round(info.get("max_recommended_working_set_size", 0) / 2**30, 2)
+            except Exception:
+                pass
+        except Exception as exc:
+            rep["mlx"] = {"error": repr(exc)}
+    else:
+        rep["mlx"] = None
+    rep["mlx_lm"] = importlib.util.find_spec("mlx_lm") is not None
+    if importlib.util.find_spec("torch") is not None:
+        import torch
+
+        rep["torch"] = {"version": torch.__version__, "cuda": torch.cuda.is_available()}
+        if torch.cuda.is_available():
+            rep["torch"]["gpus"] = [f"{torch.cuda.get_device_name(i)} ({torch.cuda.get_device_properties(i).total_memory / 2**30:.1f} GiB)" for i in range(torch.cuda.device_count())]
+        rep["torch"]["mps"] = bool(getattr(torch.backends, "mps", None) and torch.backends.mps.is_available())
+    else:
+        rep["torch"] = None
+    for mod in ("transformers", "bitsandbytes", "safetensors"):
+        rep[mod] = importlib.util.find_spec(mod) is not None
+    rep["cloudflared"] = shutil.which("cloudflared")
+    if not rep["cloudflared"]:
+        from .tunnel import install_hint
+
+        rep["cloudflared_install"] = install_hint()
+    rep["HF_TOKEN_set"] = bool(os.environ.get("HF_TOKEN") or os.environ.get("HUGGING_FACE_HUB_TOKEN"))
+    if a.next_url:
+        from .transport import Client
+
+        t0 = time.perf_counter()
+        try:
+            h = Client(a.next_url, _token(a), timeout=20, retries=0).health()
+            rep["next"] = {"url": a.next_url, "ok": True, "rtt_ms": round((time.perf_counter() - t0) * 1e3, 1), "chain": _chain_summary(h)}
+        except Exception as exc:
+            rep["next"] = {"url": a.next_url, "ok": False, "error": str(exc)}
+    print(json.dumps(rep, indent=1, default=str))
+    if a.next_url and not rep["next"]["ok"]:
+        raise SystemExit(1)
+
+
 # --------------------------------------------------------------------------- main
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="split-lora", description="Train one LoRA across machines that each hold a slice of layers.")
+    p = argparse.ArgumentParser(
+        prog="split-lora",
+        description="Train one LoRA across machines that each hold a slice of layers (Macs with MLX, GPUs with PyTorch).",
+        epilog="Start here: `split-lora runbook` prints the command for every machine; `split-lora rehearse` runs the whole chain locally.",
+    )
     p.add_argument("--version", action="version", version=__version__)
     sub = p.add_subparsers(dest="cmd", required=True)
 
     s = sub.add_parser("serve", help="run stage N >= 1: middle relay (with --next-url) or last stage (loss + backward)")
     s.add_argument("--stage", type=int, required=True)
-    s.add_argument("--next-url", default=None)
+    _add_common(s)
     s.add_argument("--last", action="store_true", help="assert this is the last stage (no --next-url)")
-    s.add_argument("--token", default=None)
     s.add_argument("--host", default="0.0.0.0")
     s.add_argument("--port", type=int, default=DEFAULT_PORT)
     s.add_argument("--tunnel", action="store_true", help="also open a cloudflared quick tunnel and print its URL")
@@ -355,8 +702,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     t = sub.add_parser("train", help="stage 0: data + embedding + layers 0:K, drives the chain")
     t.add_argument("--stage", type=int, default=0)
-    t.add_argument("--next-url", required=True)
-    t.add_argument("--token", default=None)
+    _add_common(t)
     t.add_argument("--steps", type=int, default=20)
     t.add_argument("--grad-accum", type=int, default=1)
     t.add_argument("--batch", type=int, default=1)
@@ -370,13 +716,17 @@ def build_parser() -> argparse.ArgumentParser:
     t.add_argument("--seed", type=int, default=0)
     t.add_argument("--save-adapters", default=None, help="at the end, every stage saves its slice (stage 0 here, others in their --save-dir)")
     t.add_argument("--load-adapters", default=None)
+    t.add_argument("--pace", type=float, default=0.0, help="sleep N seconds after each step (makes toy rehearsals watchable)")
+    d = t.add_argument_group("demo (generation before and after training, through the whole chain)")
+    d.add_argument("--demo-prompt", action="append", default=None, help="prompt to generate before/after training (repeatable)")
+    d.add_argument("--demo-eval", type=int, default=0, help="also show the first N --eval-data prompts with their expected completion")
+    d.add_argument("--demo-max-new-tokens", type=int, default=64, help="each token is one round trip of the chain")
     _add_model_args(t)
     t.set_defaults(fn=cmd_train)
 
     g = sub.add_parser("generate", help="greedy split inference across the chain (KV cache per hop)")
     g.add_argument("--stage", type=int, default=0)
-    g.add_argument("--next-url", required=True)
-    g.add_argument("--token", default=None)
+    _add_common(g)
     g.add_argument("--prompt", required=True, help="text (real model) or space-separated ids (toy)")
     g.add_argument("--max-new-tokens", type=int, default=64)
     g.add_argument("--no-cache", action="store_true", help="recompute the full sequence each token (slow, for checking)")
@@ -385,20 +735,10 @@ def build_parser() -> argparse.ArgumentParser:
     _add_model_args(g)
     g.set_defaults(fn=cmd_generate)
 
-    f = sub.add_parser("fetch", help="download only the tensors for a layer slice (HTTP Range)")
-    f.add_argument("--repo", required=True)
-    f.add_argument("--layers", default=None, help="A:B (default: all)")
-    f.add_argument("--out", default=None)
-    f.add_argument("--revision", default="main")
-    f.add_argument("--endpoint", default=None, help="default $HF_ENDPOINT or https://huggingface.co")
-    f.add_argument("--workers", type=int, default=4)
-    f.add_argument("--dry-run", action="store_true", help="only read headers; print bytes needed vs total")
-    f.set_defaults(fn=cmd_fetch)
-
-    d = sub.add_parser("doctor", help="backend availability and a /health ping of the next stage")
-    d.add_argument("--next-url", default=None)
-    d.add_argument("--token", default=None)
-    d.set_defaults(fn=cmd_doctor)
+    st = sub.add_parser("status", help="table of every stage downstream: machine, backend, layers, steps applied, memory")
+    _add_common(st)
+    st.add_argument("--watch", type=float, default=0, help="refresh every N seconds (side screen during the demo)")
+    st.set_defaults(fn=cmd_status)
 
     ag = sub.add_parser("agent", help="standby daemon that donates memory: accepts/caps/rejects resource pulls via a local Gadget UI")
     ag.add_argument("--name", default=socket.gethostname().split(".")[0])
@@ -462,12 +802,54 @@ def build_parser() -> argparse.ArgumentParser:
     pu.add_argument("--token", default=None)
     pu.add_argument("--plain", action="store_true")
     pu.set_defaults(fn=cmd_pull)
+
+    rb = sub.add_parser("runbook", help="print the command each machine runs, in start order")
+    rb.add_argument("--preset", choices=tuple(PRESETS), default="qwen27b-3node")
+    rb.add_argument("--flow", choices=("manual", "pull"), default="manual", help="manual: serve/train with fixed layers; pull: agents + coordinator (auto-slice)")
+    rb.add_argument("--cut", default=None, help="override the layer cut, e.g. 0:18,18:42,42:64")
+    rb.add_argument("--names", default=None, help="machine labels, comma separated, stage 0 first")
+    rb.add_argument("--relay-host", default=None, help="LAN name of the middle Mac, e.g. mauro-mac.local")
+    rb.add_argument("--relay-url", default=None, help="full URL of the middle stage (e.g. its tunnel), instead of --relay-host")
+    rb.add_argument("--gpu-url", default=None, help="public URL printed by the GPU stage")
+    rb.add_argument("--mac-mem", default="11", help="pull flow: GiB each Mac donates")
+    rb.add_argument("--log", choices=("auto", "pretty", "json"), default=None)
+    rb.set_defaults(fn=cmd_runbook)
+
+    r = sub.add_parser("rehearse", help="whole 3-stage chain on this machine (toy model): GPU stage in torch, middle in MLX")
+    r.add_argument("--steps", type=int, default=30)
+    r.add_argument("--middle-backend", choices=("mlx", "torch"), default=None)
+    r.add_argument("--pace", type=float, default=0.25, help="seconds between steps, so the audience can follow")
+    r.add_argument("--log", choices=("auto", "pretty", "json"), default=None)
+    r.set_defaults(fn=cmd_rehearse)
+
+    f = sub.add_parser("fetch", help="download only the tensors for a layer slice (HTTP Range)")
+    f.add_argument("--repo", required=True)
+    f.add_argument("--layers", default=None, help="A:B (default: all)")
+    f.add_argument("--out", default=None)
+    f.add_argument("--revision", default="main")
+    f.add_argument("--endpoint", default=None, help="default $HF_ENDPOINT or https://huggingface.co")
+    f.add_argument("--workers", type=int, default=4)
+    f.add_argument("--dry-run", action="store_true", help="only read headers; print bytes needed vs total")
+    f.set_defaults(fn=cmd_fetch)
+
+    dr = sub.add_parser("doctor", help="backend availability and a /health ping of the next stage")
+    _add_common(dr)
+    dr.set_defaults(fn=cmd_doctor)
     return p
 
 
 def main(argv: list[str] | None = None) -> None:
     a = build_parser().parse_args(argv)
-    a.fn(a)
+    try:
+        a.fn(a)
+    except KeyboardInterrupt:
+        raise SystemExit(130)
+    except Exception as exc:
+        from .transport import AuthError, RemoteError
+
+        if isinstance(exc, (AuthError, RemoteError, ConnectionError, TimeoutError)):
+            raise SystemExit(f"split-lora {a.cmd}: {exc}") from None
+        raise
 
 
 if __name__ == "__main__":

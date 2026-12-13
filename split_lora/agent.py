@@ -352,7 +352,7 @@ class ResourceAgent:
             seg = self._build_segment(lease_id, job)
             from .node import StageNode
 
-            node = StageNode(seg, job["stage"], next_url=job["next_url"], token=self.token, wire=job["wire"], save_dir=self.save_dir, timeout=self.timeout, retries=self.retries)
+            node = StageNode(seg, job["stage"], next_url=job["next_url"], token=self.token, wire=job["wire"], save_dir=self.save_dir, timeout=self.timeout, retries=self.retries, name=self.name)
             with self.lock:
                 if not self._still(lease_id):  # revoked while loading: drop it
                     node = seg = None
